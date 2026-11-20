@@ -34,22 +34,6 @@ const localDate = date => {
 
 const today = () => localDate(new Date());
 
-const getWeekStart = () => {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  const day = d.getDay();
-  d.setDate(d.getDate() - (day === 0 ? 6 : day - 1));
-  return localDate(d);
-};
-
-const getWeekEnd = () => {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  const day = d.getDay();
-  d.setDate(d.getDate() + (day === 0 ? 0 : 7 - day));
-  return localDate(d);
-};
-
 function Login({ onLogin }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -207,31 +191,7 @@ function App() {
   const shop = items.filter(x => x.category === "shop");
   const other = items.filter(x => x.category === "other");
 
-  // Current week: Monday through Sunday
-  const weekStart = getWeekStart();
-  const weekEnd = getWeekEnd();
-
-  const weekItems = items.filter(
-    x => x.expense_date >= weekStart && x.expense_date <= weekEnd
-  );
-
-  const weekShop = weekItems.filter(x => x.category === "shop");
-  const weekOther = weekItems.filter(x => x.category === "other");
-
-  const weekShopTotal = weekShop.reduce(
-    (sum, x) => sum + Number(x.amount),
-    0
-  );
-
-  const weekOtherTotal = weekOther.reduce(
-    (sum, x) => sum + Number(x.amount),
-    0
-  );
-
-  const weekUnpaid = weekShop
-    .filter(x => !x.paid)
-    .reduce((sum, x) => sum + Number(x.amount), 0);
-
+  // ALL-TIME TOTALS
   const shopTotal = shop.reduce(
     (sum, x) => sum + Number(x.amount),
     0
@@ -242,7 +202,10 @@ function App() {
     0
   );
 
-  const unpaid = shop
+  const totalExpenses = shopTotal + otherTotal;
+
+  // All unpaid expenses from both categories
+  const unpaid = items
     .filter(x => !x.paid)
     .reduce((sum, x) => sum + Number(x.amount), 0);
 
@@ -345,7 +308,7 @@ function App() {
   const titles = {
     dashboard: [
       "Dashboard",
-      "Your company expenses for this week only."
+      "Your company's complete expense totals and recent activity."
     ],
     shop: [
       "Shop Expenses",
@@ -501,32 +464,32 @@ function App() {
 
         {error && <div className="notice">{error}</div>}
 
-        {/* DASHBOARD: THIS WEEK ONLY */}
+        {/* DASHBOARD: ALL-TIME TOTALS */}
         {page === "dashboard" && (
           <>
             <div className="metrics">
               <Metric
-                label="THIS WEEK'S TOTAL"
-                value={money(weekShopTotal + weekOtherTotal)}
-                note="All company expenses this week"
+                label="TOTAL EXPENSES"
+                value={money(totalExpenses)}
+                note="All company expenses recorded"
               />
 
               <Metric
-                label="SHOP EXPENSES THIS WEEK"
-                value={money(weekShopTotal)}
-                note="Shop expenses only"
+                label="TOTAL SHOP EXPENSES"
+                value={money(shopTotal)}
+                note="All shop expenses recorded"
               />
 
               <Metric
-                label="OTHER EXPENSES THIS WEEK"
-                value={money(weekOtherTotal)}
-                note="Non-shop expenses"
+                label="TOTAL OTHER EXPENSES"
+                value={money(otherTotal)}
+                note="All other expenses recorded"
               />
 
               <Metric
-                label="UNPAID SHOP THIS WEEK"
-                value={money(weekUnpaid)}
-                note="Unpaid shop expenses"
+                label="TOTAL UNPAID"
+                value={money(unpaid)}
+                note="All unpaid expenses"
                 red
               />
             </div>
@@ -535,8 +498,8 @@ function App() {
               <section className="panel">
                 <div className="panel-head">
                   <div>
-                    <h2>Shop Expenses This Week</h2>
-                    <p>This week's shop expenses only</p>
+                    <h2>Recent Shop Expenses</h2>
+                    <p>Latest shop expenses</p>
                   </div>
 
                   <button
@@ -550,7 +513,7 @@ function App() {
                   </button>
                 </div>
 
-                {rows(weekShop.slice(0, 5))}
+                {rows(shop.slice(0, 5))}
 
                 <button
                   className="add-line"
@@ -564,8 +527,8 @@ function App() {
               <section className="panel">
                 <div className="panel-head">
                   <div>
-                    <h2>Other Expenses This Week</h2>
-                    <p>This week's other expenses only</p>
+                    <h2>Recent Other Expenses</h2>
+                    <p>Latest other expenses</p>
                   </div>
 
                   <button
@@ -579,7 +542,7 @@ function App() {
                   </button>
                 </div>
 
-                {rows(weekOther.slice(0, 5))}
+                {rows(other.slice(0, 5))}
 
                 <button
                   className="add-line"
