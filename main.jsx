@@ -122,6 +122,19 @@ function App() {
     paid: false
   });
 
+  // Automatically return to the top whenever the page changes.
+  useEffect(() => {
+    window.scrollTo(0, 0);
+    document.documentElement.scrollTop = 0;
+    document.body.scrollTop = 0;
+
+    const main = document.querySelector(".main");
+    if (main) main.scrollTop = 0;
+
+    const sidebar = document.querySelector(".sidebar");
+    if (sidebar) sidebar.scrollTop = 0;
+  }, [page]);
+
   useEffect(() => {
     if (!supabase) {
       setLoading(false);
