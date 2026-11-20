@@ -283,7 +283,7 @@ function App() {
       unit_number: form.unit.trim() || null,
       amount: Number(form.amount),
       description: form.description.trim(),
-      paid: category === "shop" && form.paid
+      paid: form.paid
     };
 
     let result;
@@ -368,9 +368,7 @@ function App() {
             </b>
             <small>
               {x.expense_date}
-              {x.category === "shop"
-                ? ` · ${x.paid ? "Paid" : "Unpaid"}`
-                : ""}
+              {` · ${x.paid ? "Paid" : "Unpaid"}`}
             </small>
           </div>
           <strong>{money(x.amount)}</strong>
@@ -665,17 +663,13 @@ function App() {
                         <b>{money(x.amount)}</b>
                       </td>
                       <td>
-                        {x.category === "shop" ? (
-                          <span
-                            className={
-                              x.paid ? "status paid" : "status unpaid"
-                            }
-                          >
-                            {x.paid ? "Paid" : "Unpaid"}
-                          </span>
-                        ) : (
-                          "—"
-                        )}
+                        <span
+                          className={
+                            x.paid ? "status paid" : "status unpaid"
+                          }
+                        >
+                          {x.paid ? "Paid" : "Unpaid"}
+                        </span>
                       </td>
                       <td>
                         <button
@@ -808,18 +802,16 @@ function App() {
               />
             </label>
 
-            {category === "shop" && (
-              <label className="check-label">
-                <input
-                  type="checkbox"
-                  checked={form.paid}
-                  onChange={e =>
-                    setForm({ ...form, paid: e.target.checked })
-                  }
-                />
-                Mark shop expense as paid
-              </label>
-            )}
+            <label className="check-label">
+              <input
+                type="checkbox"
+                checked={form.paid}
+                onChange={e =>
+                  setForm({ ...form, paid: e.target.checked })
+                }
+              />
+              Mark expense as paid
+            </label>
 
             {error && <div className="error">{error}</div>}
 
