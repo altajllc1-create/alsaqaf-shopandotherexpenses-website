@@ -24,3 +24,48 @@
     width: calc(100% - 225px);
   }
 }
+
+@media (min-width: 901px) {
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 225px;
+    height: 100vh;
+    min-height: 0;
+    overflow-y: hidden;
+    padding: 10px 10px;
+  }
+
+  .brand {
+    gap: 7px;
+    padding-bottom: 10px;
+    margin-bottom: 12px;
+  }
+
+  .brand img {
+    width: 42px;
+    height: 42px;
+  }
+
+  .nav {
+    padding: 7px 8px;
+    margin: 1px 0;
+    gap: 8px;
+  }
+
+  .sidebar-bottom {
+    padding-top: 8px;
+    line-height: 1.4;
+  }
+
+  .sidebar-bottom button {
+    padding-top: 6px;
+  }
+
+  .main {
+    margin-left: 225px;
+    width: calc(100% - 225px);
+  }
+}
+
