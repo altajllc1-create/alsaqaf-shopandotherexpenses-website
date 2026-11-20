@@ -8,3 +8,19 @@
     zoom: 1.5;
   }
 }
+
+@media (min-width: 901px) {
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    height: 100vh;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .main {
+    margin-left: 225px;
+    width: calc(100% - 225px);
+  }
+}
