@@ -308,7 +308,7 @@ function App() {
   const titles = {
     dashboard: [
       "Dashboard",
-      "Your company's complete expense totals and recent activity."
+      "Your company's complete expense totals."
     ],
     shop: [
       "Shop Expenses",
@@ -319,28 +319,6 @@ function App() {
       "Add other expenses and view your complete other expense history."
     ]
   };
-
-  function rows(list) {
-    return list.length ? (
-      list.map(x => (
-        <div className="expense-row" key={x.id}>
-          <div className="expense-main">
-            <b>
-              {x.unit_number ? `Unit ${x.unit_number} · ` : ""}
-              {x.description}
-            </b>
-            <small>
-              {x.expense_date}
-              {` · ${x.paid ? "Paid" : "Unpaid"}`}
-            </small>
-          </div>
-          <strong>{money(x.amount)}</strong>
-        </div>
-      ))
-    ) : (
-      <div className="empty">No expenses recorded yet.</div>
-    );
-  }
 
   if (loading) {
     return <div className="loading">Loading workspace…</div>;
@@ -464,96 +442,34 @@ function App() {
 
         {error && <div className="notice">{error}</div>}
 
-        {/* DASHBOARD: ALL-TIME TOTALS */}
+        {/* DASHBOARD: ONLY ALL-TIME TOTALS */}
         {page === "dashboard" && (
-          <>
-            <div className="metrics">
-              <Metric
-                label="TOTAL EXPENSES"
-                value={money(totalExpenses)}
-                note="All company expenses recorded"
-              />
+          <div className="metrics">
+            <Metric
+              label="TOTAL EXPENSES"
+              value={money(totalExpenses)}
+              note="All company expenses recorded"
+            />
 
-              <Metric
-                label="TOTAL SHOP EXPENSES"
-                value={money(shopTotal)}
-                note="All shop expenses recorded"
-              />
+            <Metric
+              label="TOTAL SHOP EXPENSES"
+              value={money(shopTotal)}
+              note="All shop expenses recorded"
+            />
 
-              <Metric
-                label="TOTAL OTHER EXPENSES"
-                value={money(otherTotal)}
-                note="All other expenses recorded"
-              />
+            <Metric
+              label="TOTAL OTHER EXPENSES"
+              value={money(otherTotal)}
+              note="All other expenses recorded"
+            />
 
-              <Metric
-                label="TOTAL UNPAID"
-                value={money(unpaid)}
-                note="All unpaid expenses"
-                red
-              />
-            </div>
-
-            <div className="dashboard-columns">
-              <section className="panel">
-                <div className="panel-head">
-                  <div>
-                    <h2>Recent Shop Expenses</h2>
-                    <p>Latest shop expenses</p>
-                  </div>
-
-                  <button
-                    className="text-link"
-                    onClick={() => {
-                      setPage("shop");
-                      setSearch("");
-                    }}
-                  >
-                    View all history →
-                  </button>
-                </div>
-
-                {rows(shop.slice(0, 5))}
-
-                <button
-                  className="add-line"
-                  onClick={() => openForm("shop")}
-                >
-                  <Plus size={14} />
-                  Add shop expense
-                </button>
-              </section>
-
-              <section className="panel">
-                <div className="panel-head">
-                  <div>
-                    <h2>Recent Other Expenses</h2>
-                    <p>Latest other expenses</p>
-                  </div>
-
-                  <button
-                    className="text-link"
-                    onClick={() => {
-                      setPage("other");
-                      setSearch("");
-                    }}
-                  >
-                    View all history →
-                  </button>
-                </div>
-
-                {rows(other.slice(0, 5))}
-
-                <button
-                  className="add-line"
-                  onClick={() => openForm("other")}
-                >
-                  <Plus size={14} />
-                  Add other expense
-                </button>
-              </section>
-            </div>
-          </>
+            <Metric
+              label="TOTAL UNPAID"
+              value={money(unpaid)}
+              note="All unpaid expenses"
+              red
+            />
+          </div>
         )}
 
         {/* SHOP AND OTHER EXPENSE HISTORY */}
