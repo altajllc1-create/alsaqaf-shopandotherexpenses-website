@@ -69,8 +69,11 @@ export const HIRING_COLS = [
 
 const TRUCK_LABEL = {
   complete: ["Complete", "green"], valid: ["Valid", "green"], ready: ["Ready", "green"],
-  temporary: ["Temporary", "yellow"], pending: ["Pending", "yellow"],
-  expired: ["Expired", "red"], incomplete: ["Incomplete", "red"], not_ready: ["Not ready", "red"]
+  cab: ["CAB", "green"], installed: ["Installed", "green"],
+  temporary: ["Temp", "yellow"], pending: ["Pending", "yellow"], checking: ["Checking", "yellow"],
+  expired: ["Expired", "red"], incomplete: ["Incomplete", "red"], not_ready: ["Not ready", "red"],
+  no_registration: ["No registration", "red"], none: ["None", "red"], not_installed: ["Not installed", "red"],
+  no_inspection: ["No inspection", "red"]
 };
 export const truckStatus = v => TRUCK_LABEL[v] || [v, "gray"];
 export const hiringStatus = v => {
@@ -79,10 +82,11 @@ export const hiringStatus = v => {
 };
 // Each truck column offers the words used in the sheet, grouped green → yellow → red.
 export const TRUCK_COLS = [
-  ["registration", "Registration", ["valid", "temporary", "pending", "expired"]],
-  ["nys_inspection", "NYS Inspection", ["complete", "pending", "expired", "incomplete"]],
-  ["stickers", "Stickers", ["complete", "pending", "incomplete"]],
+  ["registration", "Registration", ["cab", "valid", "temporary", "pending", "no_registration", "expired"]],
+  ["nys_inspection", "NY & KY", ["complete", "pending", "none", "expired"]],
+  ["stickers", "Signs", ["installed", "pending", "not_installed"]],
   ["eld", "ELD", ["ready", "pending", "not_ready"]],
+  ["inspection", "Inspection", ["valid", "checking", "pending", "expired", "no_inspection"]],
   ["insurance", "Insurance", ["valid", "temporary", "pending", "expired"]]
 ];
 

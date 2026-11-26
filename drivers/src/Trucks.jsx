@@ -3,7 +3,8 @@ import { Download, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { TRUCK_COLS, downloadCsv, expiryState, fleet, fmtDate, run, today, truckStatus } from "./lib.js";
 import { Confirm, ErrorNote, Modal, PageHeader, SortTh, StatusSelect, sortRows, useAction, useLoad } from "./ui.jsx";
 
-const ORDER = ["complete", "valid", "ready", "temporary", "pending", "expired", "incomplete", "not_ready"];
+const ORDER = ["complete", "valid", "ready", "cab", "installed", "temporary", "checking", "pending",
+  "expired", "incomplete", "not_ready", "no_registration", "none", "not_installed", "no_inspection"];
 
 function Expiry({ date }) {
   if (!date) return <span className="muted">—</span>;
@@ -49,9 +50,9 @@ export function Trucks({ can }) {
   }
 
   function exportCsv() {
-    const header = ["Unit Number", "VIN", "Year", "Make", "Model", "Plate Number", ...TRUCK_COLS.map(c => c[1]), "Inspection Expiration", "Assigned Driver", "Notes"];
+    const header = ["Unit Number", "VIN", "Year", "Make", "Model", "Plate Number", ...TRUCK_COLS.map(c => c[1]), "Registration Expiration", "Inspection Expiration", "Assigned Driver", "Notes"];
     const rows = shown.map(t => [t.unit_number, t.vin, t.year, t.make, t.model, t.plate_number,
-      ...TRUCK_COLS.map(([k]) => truckStatus(t[k])[0].toUpperCase()), fmtDate(t.inspection_expiration), t.driver_names, t.notes]);
+      ...TRUCK_COLS.map(([k]) => truckStatus(t[k])[0].toUpperCase()), fmtDate(t.registration_expiration), fmtDate(t.inspection_expiration), t.driver_names, t.notes]);
     downloadCsv(`trucks-${today()}.csv`, header, rows);
   }
 
@@ -92,6 +93,7 @@ export function Trucks({ can }) {
                 <SortTh k="model" sort={sort} setSort={setSort}>Model</SortTh>
                 <SortTh k="plate_number" sort={sort} setSort={setSort}>Plate Number</SortTh>
                 {TRUCK_COLS.map(([k, l]) => <SortTh key={k} k={k} sort={sort} setSort={setSort}>{l}</SortTh>)}
+                <SortTh k="registration_expiration" sort={sort} setSort={setSort}>Reg. Exp.</SortTh>
                 <SortTh k="inspection_expiration" sort={sort} setSort={setSort}>Inspection Exp.</SortTh>
                 <SortTh k="driver_names" sort={sort} setSort={setSort}>Assigned Driver</SortTh>
                 <th>Notes</th>
@@ -113,6 +115,7 @@ export function Trucks({ can }) {
                         describe={truckStatus} disabled={!manage} onChange={v => setStatus(t, k, v)} />
                     </td>
                   ))}
+                  <td className="nowrap"><Expiry date={t.registration_expiration} /></td>
                   <td className="nowrap"><Expiry date={t.inspection_expiration} /></td>
                   <td className="driver-cell">{t.driver_names ? <span>{t.driver_names}{Number(t.active_drivers) > 1 && <span className="tag warn">Shared</span>}</span> : <span className="tag ok">Available</span>}</td>
                   <td className="notes" title={t.notes || ""}>{t.notes || <span className="muted">—</span>}</td>
@@ -131,9 +134,9 @@ export function Trucks({ can }) {
           )}
         </div>
         <p className="legend">
-          <span className="badge green">Complete · Valid · Ready</span>
-          <span className="badge yellow">Temporary · Pending</span>
-          <span className="badge red">Expired · Incomplete · Not ready</span>
+          <span className="badge green">CAB · Complete · Installed · Ready · Valid</span>
+          <span className="badge yellow">Temp · Checking · Pending</span>
+          <span className="badge red">No registration · None · Not installed · Not ready · Expired · No inspection</span>
         </p>
       </section>
 
@@ -148,8 +151,8 @@ export function Trucks({ can }) {
 }
 
 const EMPTY = {
-  unit_number: "", vin: "", year: "", make: "", model: "", plate_number: "", inspection_expiration: "", notes: "",
-  registration: "pending", nys_inspection: "pending", stickers: "pending", eld: "pending", insurance: "pending"
+  unit_number: "", vin: "", year: "", make: "", model: "", plate_number: "", registration_expiration: "", inspection_expiration: "", notes: "",
+  registration: "pending", nys_inspection: "pending", stickers: "pending", eld: "pending", inspection: "pending", insurance: "pending"
 };
 
 function TruckForm({ initial, onClose, onSaved }) {
@@ -165,7 +168,7 @@ function TruckForm({ initial, onClose, onSaved }) {
   async function save(e) {
     e.preventDefault();
     const p = { ...f, unit_number: f.unit_number.trim(), vin: f.vin.trim().toUpperCase() || null, year: f.year ? Number(f.year) : null };
-    for (const k of ["make", "model", "plate_number", "inspection_expiration", "notes"]) p[k] = (p[k] || "").trim() || null;
+    for (const k of ["make", "model", "plate_number", "registration_expiration", "inspection_expiration", "notes"]) p[k] = (p[k] || "").trim() || null;
     if (p.plate_number) p.plate_number = p.plate_number.toUpperCase();
     const ok = await act.run(() => (editing
       ? run(fleet("truck").update(p).eq("id", initial.id).select("id"))
@@ -185,10 +188,11 @@ function TruckForm({ initial, onClose, onSaved }) {
           <label>Make<input value={f.make} onChange={e => set("make", e.target.value)} /></label>
           <label>Model<input value={f.model} onChange={e => set("model", e.target.value)} /></label>
           <label>Plate number<input value={f.plate_number} onChange={e => set("plate_number", e.target.value)} /></label>
+          <label>Registration expiration<input type="date" value={f.registration_expiration} onChange={e => set("registration_expiration", e.target.value)} /></label>
           <label>Inspection expiration<input type="date" value={f.inspection_expiration} onChange={e => set("inspection_expiration", e.target.value)} /></label>
         </div>
         <h3>Status</h3>
-        <div className="grid g5">
+        <div className="grid g3">
           {TRUCK_COLS.map(([k, l, opts]) => (
             <label key={k}>{l}
               <select value={f[k]} onChange={e => set(k, e.target.value)}>
