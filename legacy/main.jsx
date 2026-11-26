@@ -5,7 +5,6 @@ import { createClient } from "@supabase/supabase-js";
 import {
   LayoutDashboard,
   Plus,
-  Wrench,
   ReceiptText,
   Search,
   Pencil,
@@ -135,6 +134,8 @@ function App() {
 
   const [items, setItems] = useState([]);
   const [page, setPage] = useState("dashboard");
+  // Expenses screen tab: "shop" | "other" | "all" (docs/ui-map.md §1.2)
+  const [tab, setTab] = useState("shop");
   const [search, setSearch] = useState("");
   const [modal, setModal] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -333,7 +334,27 @@ function App() {
     setPage("dashboard");
   }
 
-  const current = page === "shop" ? shop : other;
+  const current = tab === "all" ? items : tab === "shop" ? shop : other;
+  // New expenses default to the open tab; on "All" the form's category select decides.
+  const addCategory = tab === "all" ? "shop" : tab;
+  const addLabel =
+    tab === "shop"
+      ? "Add shop expense"
+      : tab === "other"
+      ? "Add other expense"
+      : "Add expense";
+
+  const tabCopy = {
+    shop: [
+      "Shop Expense History",
+      "All shop expenses, repairs, labor, parts and maintenance."
+    ],
+    other: [
+      "Other Expense History",
+      "All towing, roadside, recovery and non-shop expenses."
+    ],
+    all: ["All Expense History", "Every shop and other expense in one list."]
+  };
 
   const filtered = current.filter(x =>
     [
@@ -351,13 +372,9 @@ function App() {
       "Dashboard",
       "Your company's complete expense totals."
     ],
-    shop: [
-      "Shop Expenses",
-      "Add shop expenses and view your complete shop expense history."
-    ],
-    other: [
-      "Other Expenses",
-      "Add other expenses and view your complete other expense history."
+    expenses: [
+      "Expenses",
+      "Add expenses and view your complete shop and other expense history."
     ]
   };
 
@@ -446,25 +463,14 @@ function App() {
         </button>
 
         <button
-          className={page === "shop" ? "nav active" : "nav"}
+          className={page === "expenses" ? "nav active" : "nav"}
           onClick={() => {
-            setPage("shop");
-            setSearch("");
-          }}
-        >
-          <Wrench />
-          Shop Expenses
-        </button>
-
-        <button
-          className={page === "other" ? "nav active" : "nav"}
-          onClick={() => {
-            setPage("other");
+            setPage("expenses");
             setSearch("");
           }}
         >
           <ReceiptText />
-          Other Expenses
+          Expenses
         </button>
 
         <div className="sidebar-bottom">
@@ -489,10 +495,10 @@ function App() {
           {page !== "dashboard" && (
             <button
               className="primary"
-              onClick={() => openForm(page)}
+              onClick={() => openForm(addCategory)}
             >
               <Plus size={16} />
-              Add {page === "shop" ? "shop expense" : "other expense"}
+              {addLabel}
             </button>
           )}
         </header>
@@ -530,28 +536,41 @@ function App() {
         )}
 
         {/* SHOP AND OTHER EXPENSE HISTORY */}
-        {(page === "shop" || page === "other") && (
+        {page === "expenses" && (
           <section className="panel">
+            <div className="tabs" role="tablist">
+              {[
+                ["shop", "Shop", shop.length],
+                ["other", "Other", other.length],
+                ["all", "All", items.length]
+              ].map(([key, label, count]) => (
+                <button
+                  key={key}
+                  role="tab"
+                  aria-selected={tab === key}
+                  className={tab === key ? "tab active" : "tab"}
+                  onClick={() => {
+                    setTab(key);
+                    setSearch("");
+                  }}
+                >
+                  {label} <span>{count}</span>
+                </button>
+              ))}
+            </div>
+
             <div className="panel-head">
               <div>
-                <h2>
-                  {page === "shop"
-                    ? "Shop Expense History"
-                    : "Other Expense History"}
-                </h2>
-                <p>
-                  {page === "shop"
-                    ? "All shop expenses, repairs, labor, parts and maintenance."
-                    : "All towing, roadside, recovery and non-shop expenses."}
-                </p>
+                <h2>{tabCopy[tab][0]}</h2>
+                <p>{tabCopy[tab][1]}</p>
               </div>
 
               <button
                 className="primary"
-                onClick={() => openForm(page)}
+                onClick={() => openForm(addCategory)}
               >
                 <Plus size={15} />
-                Add {page === "shop" ? "shop expense" : "other expense"}
+                {addLabel}
               </button>
             </div>
 
@@ -568,7 +587,7 @@ function App() {
               <b>
                 Section total:{" "}
                 {money(
-                  current.reduce(
+                  filtered.reduce(
                     (sum, x) => sum + Number(x.amount),
                     0
                   )
@@ -582,6 +601,7 @@ function App() {
                   <tr>
                     <th>Date</th>
                     <th>Unit</th>
+                    {tab === "all" && <th>Category</th>}
                     <th>Description</th>
                     <th>Amount</th>
                     <th>Status</th>
@@ -594,6 +614,9 @@ function App() {
                     <tr key={x.id}>
                       <td>{x.expense_date}</td>
                       <td>{x.unit_number || "—"}</td>
+                      {tab === "all" && (
+                        <td>{x.category === "shop" ? "Shop" : "Other"}</td>
+                      )}
                       <td>{x.description}</td>
                       <td>
                         <b>{money(x.amount)}</b>
@@ -610,7 +633,7 @@ function App() {
                       <td>
                         <button
                           className="icon-action"
-                          onClick={() => openForm(page, x)}
+                          onClick={() => openForm(x.category, x)}
                           title="Edit"
                         >
                           <Pencil size={15} />
