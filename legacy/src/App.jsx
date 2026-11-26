@@ -209,6 +209,7 @@ export default function App() {
               <small>{(ctx.roles || []).join(", ").replace(/_/g, " ")}</small>
             </div>
           </div>
+          {can("fleet.read") && <a className="side-action" href="/drivers/"><Truck /> {t("driversFleet")}</a>}
           <button className="side-action" onClick={switchLocale}><Languages /> {t("language")}</button>
           <button className="side-action" onClick={() => { setSessions(true); setMenuOpen(false); }}><MonitorSmartphone /> {t("sessions")}</button>
           <button className="side-action" onClick={signOut}><LogOut /> {t("signOut")}</button>
