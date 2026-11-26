@@ -6,8 +6,8 @@ How every screen, field and button maps to the data model in `docs/schema.md`.
 functions (ADR 0005). Each write appends a domain event (ADR 0004) and is checked against a
 permission (ADR 0006).
 
-Status: **draft for review.** Items marked ⚠️ change how the current app behaves and need the
-owner's OK.
+Status: **reviewed.** Items marked ⚠️ change how the current app behaves; the owner approved all
+of them on 2026-11-26 (§4).
 
 ---
 
@@ -94,7 +94,7 @@ Each row lists what the screen reads, what it writes, the event it produces, and
 | Element | Reads | Writes | Permission |
 |---|---|---|---|
 | List of submitted expenses (oldest first) | `expense` where `status = 'submitted'` | — | `expense.approve` |
-| Approve / Reject (single or bulk) | — | `api.approve_expense`, `api.reject_expense` | `expense.approve`; the submitter can't approve their own if segregation of duties is on |
+| Approve / Reject (single or bulk) | — | `api.approve_expense`, `api.reject_expense` | `expense.approve`; while `tenant.forbid_self_approval` is off (current setting) the submitter may approve their own, and the event records it as a self-approval |
 
 ### 2.4 Record payment
 
@@ -167,12 +167,13 @@ only hides items; the database enforces them.
 
 ---
 
-## 4. Decisions needed from the owner (⚠️ items above)
+## 4. Owner decisions (confirmed 2026-11-26)
 
-1. **No permanent delete**: mistakes are voided with a reason and stay visible. OK?
-2. **No editing after submit**: void and re-enter instead. OK?
-3. **"Mark as paid" becomes a separate Record payment step** with method and reference. OK?
-4. **Two-factor login** for everyone. OK?
-5. **Approval step**: every expense needs approval (assumed), or only above an amount?
-6. **Self-approval**: may the person who submitted an expense approve it? (Matters while the owner
-   is the only user.)
+| # | Question | Decision |
+|---|----------|----------|
+| 1 | Permanent delete? | **No.** Mistakes are voided with a reason and stay visible. |
+| 2 | Edit after submit? | **No.** Void and re-enter. |
+| 3 | "Mark as paid" checkbox? | **Replaced** by a separate Record payment step with method and reference. |
+| 4 | Two-factor login? | **Yes**, mandatory for everyone. |
+| 5 | Which expenses need approval? | **Every expense.** |
+| 6 | Self-approval? | **Allowed for now** (`tenant.forbid_self_approval = false`). Switch it on in Settings → Company once a second approver exists; no code change needed. See ADR 0016. |

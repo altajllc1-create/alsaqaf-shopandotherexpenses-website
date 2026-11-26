@@ -71,7 +71,7 @@ erDiagram
 
 | Table | Key columns | Rationale |
 |-------|-------------|-----------|
-| `tenant` | `name`, `legal_name`, `base_currency char(3)` (default `USD`), `default_locale` (`en`/`ar`), `time_zone`, `fiscal_year_start_month smallint`, `tax_rounding` (`half_up`/`half_even`) | One row per company; holds locale and accounting settings. |
+| `tenant` | `name`, `legal_name`, `base_currency char(3)` (default `USD`), `default_locale` (`en`/`ar`), `time_zone`, `fiscal_year_start_month smallint`, `tax_rounding` (`half_up`/`half_even`), `forbid_self_approval boolean` (default `true`; Al Saqaf seeded `false`, ADR 0016) | One row per company; holds locale and accounting settings. |
 | `branch` | `tenant_id`, `code`, `name_en`, `name_ar`, `address`, `is_active` | Yards/terminals. Branch-scoped visibility (ADR 0006). |
 | `user_profile` | `user_id` PK → `auth.users`, `display_name`, `locale` | App-level user data; credentials stay in `auth.*`. |
 | `membership` | PK (`tenant_id`, `user_id`), `status` (`active`/`disabled`) | Which tenants a user belongs to. The access-token hook only issues `tenant_id` for active memberships. |
@@ -148,7 +148,7 @@ posts an opening journal entry per row in an `import` period that is then closed
 
 1. Do drivers submit their own roadside receipts from a phone? (Assumed **yes**: role `driver` can
    create and submit expenses for their assigned units only, and cannot approve or see others'.)
-2. Approval threshold: does every expense need approval, or only above an amount? (Assumed: every
-   expense; a tenant setting `auto_approve_below_minor` can be added later.)
+2. ~~Approval threshold~~ **Decided 2026-11-26: every expense needs approval.** Self-approval is
+   allowed for now (ADR 0016).
 3. Should payments be recorded per vendor (one cheque covering several bills)? (Assumed **yes**,
    via `payment_allocation`.)

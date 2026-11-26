@@ -20,6 +20,7 @@ ADRs are immutable once accepted; a change of mind is a new ADR that supersedes 
 | 0013 | [Monorepo layout: pnpm workspaces + Turborepo](0013-monorepo.md) | Accepted |
 | 0014 | [Bilingual Arabic/English with RTL via logical CSS](0014-i18n-rtl.md) | Accepted |
 | 0015 | [Authentication: Supabase Auth with mandatory TOTP (AAL2)](0015-auth.md) | Accepted |
+| 0016 | [Self-approval is a tenant setting (allowed for now)](0016-self-approval-setting.md) | Accepted |
 
 ## Deviations from the original build prompt
 
