@@ -1,6 +1,6 @@
 # Schema (draft v0.1 — 2026-11-25)
 
-Status: **draft for review**. Nothing here is migrated yet. Each logical change will become one SQL
+Status: **implemented** in `supabase/migrations/2026112610*` (see docs/runbook-cutover.md for deviations). Each logical change will become one SQL
 migration (ADR 0011).
 
 ## Conventions
