@@ -485,7 +485,7 @@ export function ExpenseDetail({ id, ctx, can, onClose, onChanged, onEdit }) {
       {e && (
         <>
           <div className="detail-head">
-            <Status value={e.status} />
+            <div><small>{t("status")}</small><span><Status value={e.status} /></span></div>
             <div><small>{t("date")}</small><b>{e.expense_date}</b></div>
             <div><small>{t("unit")}</small><b>{d.data.unit?.unit_number || "—"}</b></div>
             <div><small>{t("vendor")}</small><b>{d.data.vendor?.name || "—"}</b></div>

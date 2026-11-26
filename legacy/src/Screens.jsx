@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from "react";
-import { CheckCircle2, Download, Plus, ShieldAlert } from "lucide-react";
+import { ArrowRight, CheckCircle2, CheckSquare, Clock, Download, Plus, ShieldAlert, Truck, Wallet, Wrench } from "lucide-react";
 import { centsToInput, db, downloadCsv, money, newKey, periodRange, rows, rpc, sumCents, toCents, today } from "./lib.js";
 import { useI18n } from "./i18n.js";
 import { ErrorNote, Metric, Modal, PageHeader, PeriodPicker, Status, Tabs, useAction, useLoad } from "./ui.jsx";
@@ -20,14 +20,19 @@ export function Dashboard({ onOpen }) {
       </PageHeader>
       <ErrorNote error={d.error} />
       <div className="metrics">
-        <Metric label={t("totalExpenses")} value={money(v.total_minor, locale)} note={t(preset === "all" ? "allTime" : preset === "custom" ? "custom" : `this${preset[0].toUpperCase()}${preset.slice(1)}`)} />
-        <Metric label={t("totalShop")} value={money(v.shop_minor, locale)} note={t("shop")} />
-        <Metric label={t("totalOther")} value={money(v.other_minor, locale)} note={t("other")} />
-        <Metric label={t("totalUnpaid")} value={money(v.unpaid_minor, locale)} note={`${v.awaiting_approval ?? 0} ${t("awaiting")}`} red />
+        <Metric icon={Wallet} label={t("totalExpenses")} value={money(v.total_minor, locale)} note={t(preset === "all" ? "allTime" : preset === "custom" ? "custom" : `this${preset[0].toUpperCase()}${preset.slice(1)}`)} />
+        <Metric icon={Wrench} tone="sage" label={t("totalShop")} value={money(v.shop_minor, locale)} note={t("shop")} />
+        <Metric icon={Truck} tone="slate" label={t("totalOther")} value={money(v.other_minor, locale)} note={t("other")} />
+        <Metric icon={Clock} tone="accent" label={t("totalUnpaid")} value={money(v.unpaid_minor, locale)} note={`${v.awaiting_approval ?? 0} ${t("awaiting")}`} red />
       </div>
       {v.awaiting_approval > 0 && (
-        <button className="text-link" onClick={() => onOpen("approvals")}>
-          {v.awaiting_approval} {t("awaiting")} →
+        <button className="callout" onClick={() => onOpen("approvals")}>
+          <span className="callout-icon"><CheckSquare /></span>
+          <div>
+            <b>{v.awaiting_approval} {t("awaiting")}</b>
+            <small>{t("approvals")} · {t("reviewNow")}</small>
+          </div>
+          <ArrowRight size={18} />
         </button>
       )}
     </>
