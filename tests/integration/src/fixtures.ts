@@ -43,10 +43,14 @@ export async function createUser(client: pg.Client, email: string): Promise<User
   return { userId, email };
 }
 
-/** Make `user` an active member of `tenant`. */
+/** Make `user` an active member of `tenant`, working at its branch (ADR 0006: branch visibility). */
 export async function addMembership(client: pg.Client, user: UserFixture, tenant: TenantFixture): Promise<void> {
   await client.query(
     `INSERT INTO app.membership (tenant_id, user_id, status, created_by) VALUES ($1, $2, 'active', $3)`,
     [tenant.tenantId, user.userId, SYSTEM_USER],
+  );
+  await client.query(
+    `INSERT INTO app.user_branch (tenant_id, user_id, branch_id, created_by) VALUES ($1, $2, $3, $4)`,
+    [tenant.tenantId, user.userId, tenant.branchId, SYSTEM_USER],
   );
 }
