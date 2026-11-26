@@ -3,6 +3,6 @@
 do $$
 begin
   if to_regclass('public.expenses') is not null then
-    revoke insert, update, delete on public.expenses from anon, authenticated;
+    revoke insert, update, delete, truncate on public.expenses from anon, authenticated;
   end if;
 end $$;
