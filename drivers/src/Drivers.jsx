@@ -1,0 +1,384 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, Download, Eye, EyeOff, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import {
+  HIRING, HIRING_COLS, downloadCsv, expiryState, fleet, fmtDate, hiringStatus, maskSsn, run, today, truckLabel
+} from "./lib.js";
+import { Badge, Confirm, ErrorNote, Modal, PageHeader, SortTh, StatusSelect, sortRows, useAction, useLoad } from "./ui.jsx";
+
+const STATUS_KEYS = HIRING.map(h => h[0]);
+const statusOrder = v => STATUS_KEYS.indexOf(v);
+
+function Expiry({ date }) {
+  const s = expiryState(date);
+  if (!date) return <span className="muted">—</span>;
+  return <span className={s ? `date ${s}` : "date"} title={s === "expired" ? "Expired" : s === "soon" ? "Expires within 30 days" : ""}>{fmtDate(date)}</span>;
+}
+
+function SsnCell({ driver, canSee }) {
+  const [full, setFull] = useState(null);
+  const act = useAction();
+  if (!driver.ssn_last4) return <span className="muted">—</span>;
+  if (!canSee) return <span className="mono">{maskSsn(driver.ssn_last4)}</span>;
+  return (
+    <span className="ssn" onClick={e => e.stopPropagation()}>
+      <span className="mono">{full || maskSsn(driver.ssn_last4)}</span>
+      <button type="button" className="icon-btn tiny" aria-label={full ? "Hide SSN" : "Show SSN"} disabled={act.busy}
+        onClick={() => (full ? setFull(null) : act.run(async () => {
+          const r = await run(fleet("driver_ssn").select("ssn").eq("driver_id", driver.id).maybeSingle());
+          setFull(r?.ssn || null);
+        }))}>
+        {full ? <EyeOff /> : <Eye />}
+      </button>
+    </span>
+  );
+}
+
+export function Drivers({ can }) {
+  const manage = can("fleet.manage");
+  const [tick, setTick] = useState(0);
+  const drivers = useLoad(() => run(fleet("driver_list").select("*").order("name")), [tick]);
+  const trucks = useLoad(() => run(fleet("truck_list").select("*").order("unit_number")), [tick]);
+  const [q, setQ] = useState("");
+  const [status, setStatus] = useState("");
+  const [check, setCheck] = useState("");
+  const [active, setActive] = useState("active");
+  const [sort, setSort] = useState({ key: "driver_number", dir: "asc" });
+  const [form, setForm] = useState(null);
+  const [view, setView] = useState(null);
+  const [del, setDel] = useState(null);
+  const [local, setLocal] = useState({});
+  const act = useAction();
+  const reload = () => setTick(x => x + 1);
+
+  useEffect(() => setLocal({}), [drivers.data]);
+  const list = useMemo(() => (drivers.data || []).map(d => ({ ...d, ...local[d.id] })), [drivers.data, local]);
+
+  const shown = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    const cols = check ? [check] : HIRING_COLS.map(c => c[0]);
+    const filtered = list.filter(d => {
+      if (active === "active" && !d.active) return false;
+      if (active === "inactive" && d.active) return false;
+      if (needle && ![d.name, d.driver_number, d.unit_number, d.cdl_number].some(v => (v || "").toLowerCase().includes(needle))) return false;
+      if (status === "complete") return cols.every(c => d[c] === "complete" || (!check && d[c] === "not_required"));
+      if (status) return cols.some(c => d[c] === status);
+      return true;
+    });
+    return sortRows(filtered, sort, (r, k) => (HIRING_COLS.some(c => c[0] === k) ? statusOrder(r[k]) : r[k]));
+  }, [list, q, status, check, active, sort]);
+
+  async function setHiring(d, col, value) {
+    setLocal(l => ({ ...l, [d.id]: { ...l[d.id], [col]: value } }));
+    const ok = await act.run(() => run(fleet("driver").update({ [col]: value }).eq("id", d.id).select("id")));
+    if (!ok) setLocal(l => ({ ...l, [d.id]: { ...l[d.id], [col]: d[col] } }));
+  }
+
+  function exportCsv() {
+    const header = ["Driver #", "Driver Name", "Active", ...HIRING_COLS.map(c => c[1]), "Phone Number", "CDL Number", "CDL State",
+      "Date of Birth", "CDL Expiration", "Medical Card Expiration", "SSN", "Assigned Unit", "VIN", "Year", "Make", "Model"];
+    const rows = shown.map(d => [d.driver_number, d.name, d.active ? "Yes" : "No", ...HIRING_COLS.map(c => hiringStatus(d[c[0]])[0].toUpperCase()),
+      d.phone, d.cdl_number, d.cdl_state, fmtDate(d.date_of_birth), fmtDate(d.cdl_expiration), fmtDate(d.medical_card_expiration),
+      maskSsn(d.ssn_last4).replace(/•/g, "*"), d.unit_number, d.vin, d.year, d.make, d.model]);
+    downloadCsv(`drivers-${today()}.csv`, header, rows);
+  }
+
+  const counts = { all: list.length, active: list.filter(d => d.active).length };
+  const viewing = view && list.find(d => d.id === view);
+
+  return (
+    <>
+      <PageHeader title="Driver Information" sub={`${counts.active} active · ${counts.all} total`}>
+        <button className="btn" onClick={exportCsv} disabled={!shown.length}><Download /> Export</button>
+        {manage && <button className="btn primary" onClick={() => setForm({})}><Plus /> Add driver</button>}
+      </PageHeader>
+
+      <section className="panel">
+        <div className="toolbar">
+          <div className="search">
+            <Search />
+            <input placeholder="Search name, unit or CDL…" value={q} onChange={e => setQ(e.target.value)} aria-label="Search drivers" />
+          </div>
+          <select value={status} onChange={e => setStatus(e.target.value)} aria-label="Hiring status">
+            <option value="">Any hiring status</option>
+            {HIRING.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+          <select value={check} onChange={e => setCheck(e.target.value)} aria-label="Hiring check">
+            <option value="">All checks</option>
+            {HIRING_COLS.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+          </select>
+          <select value={active} onChange={e => setActive(e.target.value)} aria-label="Active drivers">
+            <option value="active">Active drivers</option>
+            <option value="inactive">Inactive drivers</option>
+            <option value="all">All drivers</option>
+          </select>
+          <span className="count">{shown.length} shown</span>
+        </div>
+        <ErrorNote error={drivers.error || trucks.error || act.error} />
+
+        <div className="table-wrap">
+          <table className="sheet">
+            <thead>
+              <tr>
+                <SortTh k="driver_number" sort={sort} setSort={setSort} className="sticky-1">Driver #</SortTh>
+                <SortTh k="name" sort={sort} setSort={setSort} className="sticky-2">Driver Name</SortTh>
+                {HIRING_COLS.map(([k, l]) => <SortTh key={k} k={k} sort={sort} setSort={setSort}>{l}</SortTh>)}
+                <SortTh k="phone" sort={sort} setSort={setSort}>Phone Number</SortTh>
+                <SortTh k="cdl_number" sort={sort} setSort={setSort}>CDL Number</SortTh>
+                <SortTh k="cdl_state" sort={sort} setSort={setSort}>CDL State</SortTh>
+                <SortTh k="date_of_birth" sort={sort} setSort={setSort}>Date of Birth</SortTh>
+                <SortTh k="cdl_expiration" sort={sort} setSort={setSort}>CDL Expiration</SortTh>
+                <SortTh k="medical_card_expiration" sort={sort} setSort={setSort}>Medical Card Exp.</SortTh>
+                <th>SSN</th>
+                <SortTh k="unit_number" sort={sort} setSort={setSort}>Assigned Unit</SortTh>
+                <SortTh k="vin" sort={sort} setSort={setSort}>VIN</SortTh>
+                <SortTh k="year" sort={sort} setSort={setSort}>Year</SortTh>
+              </tr>
+            </thead>
+            <tbody>
+              {shown.map(d => (
+                <tr key={d.id} className={d.active ? "clickable" : "clickable inactive"} onClick={() => setView(d.id)}>
+                  <td className="sticky-1 mono">{d.driver_number || "—"}</td>
+                  <td className="sticky-2"><b>{d.name}</b>{!d.active && <span className="tag">Inactive</span>}</td>
+                  {HIRING_COLS.map(([k, l]) => (
+                    <td key={k}>
+                      <StatusSelect label={`${l} for ${d.name}`} value={d[k]} options={STATUS_KEYS} describe={hiringStatus}
+                        disabled={!manage} onChange={v => setHiring(d, k, v)} />
+                    </td>
+                  ))}
+                  <td className="nowrap">{d.phone || <span className="muted">—</span>}</td>
+                  <td className="mono">{d.cdl_number || <span className="muted">—</span>}</td>
+                  <td>{d.cdl_state || <span className="muted">—</span>}</td>
+                  <td className="nowrap">{d.date_of_birth ? fmtDate(d.date_of_birth) : <span className="muted">—</span>}</td>
+                  <td className="nowrap"><Expiry date={d.cdl_expiration} /></td>
+                  <td className="nowrap"><Expiry date={d.medical_card_expiration} /></td>
+                  <td className="nowrap"><SsnCell driver={d} canSee={can("driver.ssn")} /></td>
+                  <td>{d.unit_number ? <b>{d.unit_number}</b> : <span className="muted">Unassigned</span>}{d.truck_shared && <span className="tag warn">Shared</span>}</td>
+                  <td className="mono">{d.vin || <span className="muted">—</span>}</td>
+                  <td>{d.year || <span className="muted">—</span>}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {!drivers.loading && !shown.length && (
+            <div className="empty">{list.length ? "No drivers match these filters." : "No drivers yet. Add your first driver to get started."}</div>
+          )}
+        </div>
+      </section>
+
+      {viewing && (
+        <DriverDetail driver={viewing} can={can} onClose={() => setView(null)} onHiring={(k, v) => setHiring(viewing, k, v)}
+          onEdit={() => { setForm(viewing); setView(null); }} onDelete={() => { setDel(viewing); setView(null); }} />
+      )}
+      {form && (
+        <DriverForm initial={form} trucks={trucks.data || []} can={can} onClose={() => setForm(null)}
+          onSaved={() => { setForm(null); reload(); }} />
+      )}
+      {del && (
+        <Confirm title="Delete driver" confirmLabel="Delete driver" onClose={() => setDel(null)}
+          message={<>Permanently delete <b>{del.name}</b>{del.unit_number ? <> and free unit <b>{del.unit_number}</b></> : null}? This can't be undone. To keep their record, edit the driver and mark them inactive instead.</>}
+          onConfirm={async () => { await run(fleet("driver").delete().eq("id", del.id).select("id")); reload(); }} />
+      )}
+    </>
+  );
+}
+
+function DriverDetail({ driver: d, can, onClose, onHiring, onEdit, onDelete }) {
+  const manage = can("fleet.manage");
+  const rows = [
+    ["Driver #", d.driver_number], ["Phone Number", d.phone], ["CDL Number", d.cdl_number], ["CDL State", d.cdl_state],
+    ["Date of Birth", fmtDate(d.date_of_birth)], ["CDL Expiration", <Expiry key="c" date={d.cdl_expiration} />],
+    ["Medical Card Expiration", <Expiry key="m" date={d.medical_card_expiration} />], ["SSN", <SsnCell key="s" driver={d} canSee={can("driver.ssn")} />]
+  ];
+  return (
+    <Modal title={d.name} sub={d.active ? "Active driver" : "Inactive driver"} onClose={onClose} wide>
+      <h3>Hiring checks</h3>
+      <div className="checks">
+        {HIRING_COLS.map(([k, l]) => (
+          <div key={k} className="check">
+            <span>{l}</span>
+            <StatusSelect label={l} value={d[k]} options={STATUS_KEYS} describe={hiringStatus} disabled={!manage} onChange={v => onHiring(k, v)} />
+          </div>
+        ))}
+      </div>
+      <div className="detail-cols">
+        <div>
+          <h3>Driver details</h3>
+          <dl className="facts">
+            {rows.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd>{v || <span className="muted">—</span>}</dd></React.Fragment>)}
+          </dl>
+        </div>
+        <div>
+          <h3>Assigned truck</h3>
+          {d.truck_id ? (
+            <dl className="facts">
+              <dt>Unit</dt><dd><b>{d.unit_number}</b>{d.truck_shared && <span className="tag warn">Shared</span>}</dd>
+              <dt>VIN</dt><dd className="mono">{d.vin || "—"}</dd>
+              <dt>Year</dt><dd>{d.year || "—"}</dd>
+              <dt>Make</dt><dd>{d.make || "—"}</dd>
+              <dt>Model</dt><dd>{d.model || "—"}</dd>
+            </dl>
+          ) : (
+            <p className="muted">No truck assigned.</p>
+          )}
+        </div>
+      </div>
+      {manage && (
+        <div className="modal-actions">
+          <button className="btn ghost-danger push" onClick={onDelete}><Trash2 /> Delete</button>
+          <button className="btn primary" onClick={onEdit}><Pencil /> Edit driver</button>
+        </div>
+      )}
+    </Modal>
+  );
+}
+
+const EMPTY = {
+  driver_number: "", name: "", active: true, phone: "", cdl_number: "", cdl_state: "", date_of_birth: "", cdl_expiration: "",
+  medical_card_expiration: "", truck_id: "", truck_shared: false,
+  application: "pending", drug_test: "pending", psp: "pending", mvr: "pending", clearinghouse: "pending"
+};
+
+function formatSsn(v) {
+  const n = v.replace(/\D/g, "").slice(0, 9);
+  return [n.slice(0, 3), n.slice(3, 5), n.slice(5)].filter(Boolean).join("-");
+}
+
+function DriverForm({ initial, trucks, can, onClose, onSaved }) {
+  const editing = !!initial.id;
+  const [f, setF] = useState(() => {
+    const base = { ...EMPTY };
+    for (const k of Object.keys(EMPTY)) if (initial[k] !== undefined && initial[k] !== null) base[k] = initial[k];
+    return base;
+  });
+  const canSsn = can("driver.ssn");
+  const [ssn, setSsn] = useState("");
+  const [ssnOrig, setSsnOrig] = useState("");
+  const act = useAction();
+  const set = (k, v) => setF(s => ({ ...s, [k]: v }));
+
+  useEffect(() => {
+    if (!editing || !canSsn) return;
+    run(fleet("driver_ssn").select("ssn").eq("driver_id", initial.id).maybeSingle())
+      .then(r => { setSsn(r?.ssn || ""); setSsnOrig(r?.ssn || ""); })
+      .catch(() => {});
+  }, [editing, canSsn, initial.id]);
+
+  const truck = trucks.find(t => t.id === f.truck_id);
+  const others = truck ? (truck.driver_ids || []).filter(id => id !== initial.id) : [];
+  const taken = f.active && truck && others.length > 0;
+  const takenBy = taken ? truck.driver_names.split(", ").filter(n => n !== initial.name).join(", ") || truck.driver_names : "";
+  const blocked = taken && !(f.truck_shared && can("fleet.override"));
+
+  async function save(e) {
+    e.preventDefault();
+    if (canSsn && ssn && !/^\d{3}-\d{2}-\d{4}$/.test(ssn)) return act.setError("SSN must have 9 digits, like 123-45-6789.");
+    const p = {
+      ...f,
+      driver_number: f.driver_number.trim() || null,
+      name: f.name.trim(),
+      cdl_state: f.cdl_state.trim().toUpperCase() || null,
+      truck_id: f.active && f.truck_id ? f.truck_id : null,
+      truck_shared: !!(taken && f.truck_shared)
+    };
+    for (const k of ["phone", "cdl_number", "date_of_birth", "cdl_expiration", "medical_card_expiration"]) p[k] = (p[k] || "").trim() || null;
+    const ok = await act.run(async () => {
+      const saved = editing
+        ? await run(fleet("driver").update(p).eq("id", initial.id).select("id").single())
+        : await run(fleet("driver").insert(p).select("id").single());
+      if (canSsn && ssn !== ssnOrig) {
+        if (ssn) await run(fleet("driver_ssn").upsert({ driver_id: saved.id, ssn }).select("driver_id"));
+        else await run(fleet("driver_ssn").delete().eq("driver_id", saved.id).select("driver_id"));
+      }
+    });
+    if (ok) onSaved();
+  }
+
+  return (
+    <Modal title={editing ? `Edit ${initial.name}` : "Add driver"} onClose={onClose} wide>
+      <form onSubmit={save}>
+        <div className="grid g4">
+          <label>Driver #<input value={f.driver_number} onChange={e => set("driver_number", e.target.value)} /></label>
+          <label className="span3">Driver name<input value={f.name} onChange={e => set("name", e.target.value)} required autoFocus /></label>
+        </div>
+
+        <h3>Hiring checks</h3>
+        <div className="grid g5">
+          {HIRING_COLS.map(([k, l]) => (
+            <label key={k}>{l}
+              <select value={f[k]} onChange={e => set(k, e.target.value)}>
+                {HIRING.map(([v, t]) => <option key={v} value={v}>{t}</option>)}
+              </select>
+            </label>
+          ))}
+        </div>
+
+        <h3>Driver & CDL details</h3>
+        <div className="grid g3">
+          <label>Phone number<input type="tel" value={f.phone} onChange={e => set("phone", e.target.value)} /></label>
+          <label>CDL number<input value={f.cdl_number} onChange={e => set("cdl_number", e.target.value)} /></label>
+          <label>CDL state<input value={f.cdl_state} maxLength={2} placeholder="NY" onChange={e => set("cdl_state", e.target.value.toUpperCase().replace(/[^A-Z]/g, ""))} /></label>
+          <label>Date of birth<input type="date" value={f.date_of_birth} onChange={e => set("date_of_birth", e.target.value)} /></label>
+          <label>CDL expiration<input type="date" value={f.cdl_expiration} onChange={e => set("cdl_expiration", e.target.value)} /></label>
+          <label>Medical card expiration<input type="date" value={f.medical_card_expiration} onChange={e => set("medical_card_expiration", e.target.value)} /></label>
+          {canSsn && (
+            <label><span className="label-row">SSN <span className="hint-inline">Restricted</span></span>
+              <input value={ssn} inputMode="numeric" autoComplete="off" placeholder="123-45-6789" onChange={e => setSsn(formatSsn(e.target.value))} />
+            </label>
+          )}
+        </div>
+
+        <h3>Assigned truck</h3>
+        <div className="assign">
+          <label>Assigned unit
+            <select value={f.active ? f.truck_id : ""} disabled={!f.active} onChange={e => setF(s => ({ ...s, truck_id: e.target.value, truck_shared: false }))}>
+              <option value="">— No truck —</option>
+              {trucks.map(t => {
+                const busy = (t.driver_ids || []).some(id => id !== initial.id);
+                return <option key={t.id} value={t.id}>{truckLabel(t)}{busy ? ` · assigned to ${t.driver_names}` : " · available"}</option>;
+              })}
+            </select>
+          </label>
+          {truck && f.active && (
+            <dl className="truck-preview">
+              <dt>VIN</dt><dd className="mono">{truck.vin || "—"}</dd>
+              <dt>Year</dt><dd>{truck.year || "—"}</dd>
+              <dt>Make</dt><dd>{truck.make || "—"}</dd>
+              <dt>Model</dt><dd>{truck.model || "—"}</dd>
+            </dl>
+          )}
+          {!f.active && <p className="hint">Inactive drivers don't hold a truck. Saving frees any truck this driver had.</p>}
+          {!trucks.length && <p className="hint">No trucks yet. Add trucks on the Truck Information page.</p>}
+        </div>
+        {taken && (
+          <div className="warning">
+            <AlertTriangle />
+            <div>
+              <b>Unit {truck.unit_number} is already assigned to {takenBy}.</b>
+              {can("fleet.override") ? (
+                <label className="check-label">
+                  <input type="checkbox" checked={f.truck_shared} onChange={e => set("truck_shared", e.target.checked)} />
+                  Override and assign it to both drivers
+                </label>
+              ) : (
+                <span>Pick another truck, or ask an owner or manager to override.</span>
+              )}
+            </div>
+          </div>
+        )}
+
+        <label className="check-label">
+          <input type="checkbox" checked={f.active} onChange={e => set("active", e.target.checked)} />
+          Active driver
+        </label>
+
+        <ErrorNote error={act.error} />
+        <div className="modal-actions">
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button className="btn primary" disabled={act.busy || blocked}>{editing ? "Save changes" : "Add driver"}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+export { Badge };
