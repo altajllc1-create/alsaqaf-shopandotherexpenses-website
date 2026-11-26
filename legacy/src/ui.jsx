@@ -3,6 +3,7 @@ import { X } from "lucide-react";
 import { useI18n } from "./i18n.js";
 
 export function Modal({ title, sub, onClose, children, wide }) {
+  const { t } = useI18n();
   useEffect(() => {
     const onKey = e => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
@@ -16,7 +17,7 @@ export function Modal({ title, sub, onClose, children, wide }) {
             <h2>{title}</h2>
             {sub && <p>{sub}</p>}
           </div>
-          <button type="button" className="icon-action" onClick={onClose} aria-label="Close">
+          <button type="button" className="icon-action" onClick={onClose} aria-label={t("close")}>
             <X />
           </button>
         </div>
@@ -31,10 +32,13 @@ export function Status({ value }) {
   return <span className={`status st-${value}`}>{t(`st_${value}`)}</span>;
 }
 
-export function Metric({ label, value, note, red }) {
+export function Metric({ label, value, note, red, icon: Icon, tone }) {
   return (
-    <div className="metric">
-      <div className="metric-label">{label}</div>
+    <div className={tone ? `metric tone-${tone}` : "metric"}>
+      <div className="metric-top">
+        <div className="metric-label">{label}</div>
+        {Icon && <span className="metric-icon"><Icon /></span>}
+      </div>
       <div className={red ? "metric-value red" : "metric-value"}>{value}</div>
       <div className="metric-note">{note}</div>
     </div>

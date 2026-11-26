@@ -3,12 +3,28 @@ import { supabase } from "./lib.js";
 import { useI18n } from "./i18n.js";
 
 function Card({ children, onSubmit }) {
+  const { t } = useI18n();
   return (
     <div className="login-wrap">
-      <form className="login-card" onSubmit={onSubmit}>
-        <img src="/logo.jpg" className="login-logo" alt="" />
-        {children}
-      </form>
+      <aside className="login-aside">
+        <div className="brand">
+          <img src="/logo.jpg" alt="" />
+          <div className="brand-text">
+            <b>ALSAQQAF</b>
+            <small>{t("tagline")}</small>
+          </div>
+        </div>
+        <blockquote>
+          {t("loginQuote")}
+          <span>{t("loginQuoteSub")}</span>
+        </blockquote>
+        <small>{t("company")}</small>
+      </aside>
+      <main className="login-main">
+        <form className="login-card" onSubmit={onSubmit}>
+          {children}
+        </form>
+      </main>
     </div>
   );
 }

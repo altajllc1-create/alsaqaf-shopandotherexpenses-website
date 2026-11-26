@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  BarChart3, CheckSquare, CreditCard, History, Languages, LayoutDashboard, LogOut, MonitorSmartphone,
-  ReceiptText, Settings as SettingsIcon, Truck
+  BarChart3, CheckSquare, CreditCard, History, Languages, LayoutDashboard, LogOut, Menu, MonitorSmartphone,
+  ReceiptText, Settings as SettingsIcon, Truck, X
 } from "lucide-react";
 import { clientError, configError, rpc, supabase } from "./lib.js";
 import { I18n, makeT } from "./i18n.js";
@@ -49,6 +49,7 @@ export default function App() {
   const [page, setPage] = useState("dashboard");
   const [openExpense, setOpenExpense] = useState(null);
   const [sessions, setSessions] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -164,50 +165,68 @@ export default function App() {
     setPage("expenses");
   };
 
+  const email = session?.user?.email || "";
+  const go = key => {
+    setPage(key);
+    setMenuOpen(false);
+  };
+
   return wrap(
-    <div className="app-shell">
+    <div className={menuOpen ? "app-shell menu-open" : "app-shell"}>
+      <header className="topbar">
+        <button className="icon-btn" onClick={() => setMenuOpen(true)} aria-label={t("menu")}><Menu /></button>
+        <div className="topbar-brand">
+          <img src="/logo.jpg" alt="" />
+          <span>ALSAQQAF</span>
+        </div>
+        <button className="icon-btn" onClick={switchLocale} aria-label={t("language")}><Languages /></button>
+      </header>
+      <div className="scrim" onClick={() => setMenuOpen(false)} />
+
       <aside className="sidebar">
         <div className="brand">
           <img src="/logo.jpg" alt="" />
-          <div>
+          <div className="brand-text">
             <b>ALSAQQAF</b>
-            <b>LOGISTICS LLC</b>
-            <small>SHOP EXPENSES</small>
+            <small>{t("tagline")}</small>
           </div>
+          <button className="icon-btn" onClick={() => setMenuOpen(false)} aria-label={t("close")}><X /></button>
         </div>
         <div className="nav-label">{t("mainMenu")}</div>
         <nav>
           {nav.map(([key, label, Icon]) => (
-            <button key={key} className={current === key ? "nav active" : "nav"} onClick={() => setPage(key)}>
+            <button key={key} className={current === key ? "nav active" : "nav"} onClick={() => go(key)} aria-current={current === key ? "page" : undefined}>
               <Icon />
               {label}
             </button>
           ))}
         </nav>
         <div className="sidebar-bottom">
-          {session?.user?.email}
-          <br />
-          {(ctx.roles || []).join(", ")}
-          <button onClick={switchLocale}><Languages size={14} /> {t("language")}</button>
-          <button onClick={() => setSessions(true)}><MonitorSmartphone size={14} /> {t("sessions")}</button>
-          <button onClick={signOut}><LogOut size={14} /> {t("signOut")}</button>
-        </div>
-        <div className="mobile-tools">
-          <button onClick={switchLocale}>{t("language")}</button>
-          <button onClick={signOut}>{t("signOut")}</button>
+          <div className="user-card">
+            <span className="avatar">{email.charAt(0) || "?"}</span>
+            <div>
+              <b title={email}>{email}</b>
+              <small>{(ctx.roles || []).join(", ").replace(/_/g, " ")}</small>
+            </div>
+          </div>
+          <button className="side-action" onClick={switchLocale}><Languages /> {t("language")}</button>
+          <button className="side-action" onClick={() => { setSessions(true); setMenuOpen(false); }}><MonitorSmartphone /> {t("sessions")}</button>
+          <button className="side-action" onClick={signOut}><LogOut /> {t("signOut")}</button>
         </div>
       </aside>
 
       <main className="main">
-        {current === "dashboard" && <Dashboard onOpen={setPage} />}
-        {current === "expenses" && <Expenses ctx={ctx} can={can} openExpenseId={openExpense} onOpenHandled={() => setOpenExpense(null)} />}
-        {current === "approvals" && <Approvals onOpenExpense={openExpenseDetail} />}
-        {current === "payments" && <Payments />}
-        {current === "fleet" && <Fleet can={can} />}
-        {current === "reports" && <Reports />}
-        {current === "settings" && <Settings ctx={ctx} can={can} onContextChanged={loadContext} />}
-        {current === "audit" && <Audit />}
-        <footer>{t("company")} · SHOP EXPENSE MANAGEMENT</footer>
+        <div className="content">
+          {current === "dashboard" && <Dashboard onOpen={go} />}
+          {current === "expenses" && <Expenses ctx={ctx} can={can} openExpenseId={openExpense} onOpenHandled={() => setOpenExpense(null)} />}
+          {current === "approvals" && <Approvals onOpenExpense={openExpenseDetail} />}
+          {current === "payments" && <Payments />}
+          {current === "fleet" && <Fleet can={can} />}
+          {current === "reports" && <Reports />}
+          {current === "settings" && <Settings ctx={ctx} can={can} onContextChanged={loadContext} />}
+          {current === "audit" && <Audit />}
+          <footer>{t("company")} · {t("tagline")}</footer>
+        </div>
       </main>
       {sessions && <Sessions onClose={() => setSessions(false)} />}
     </div>
