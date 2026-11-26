@@ -1,0 +1,9 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+  - "tests/*"
+  - "!packages/verification"
+
+onlyBuiltDependencies:
+  - supabase
+  - esbuild

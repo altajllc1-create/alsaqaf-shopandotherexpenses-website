@@ -1,14 +1,25 @@
 {
-  "name": "alsaqaf-expenses-website",
+  "name": "alsaqaf-fleet",
   "private": true,
-  "version": "1.0.0",
-  "type": "module",
-  "scripts": {"dev": "vite", "build": "vite build", "preview": "vite preview"},
-  "dependencies": {
-    "@supabase/supabase-js": "^2.49.1",
-    "lucide-react": "^0.468.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+  "packageManager": "pnpm@10.12.1",
+  "engines": {
+    "node": ">=22.12 <23",
+    "pnpm": ">=10.12"
   },
-  "devDependencies": {"@vitejs/plugin-react": "^4.3.4", "vite": "^6.0.5"}
+  "scripts": {
+    "build": "turbo run build",
+    "lint": "turbo run lint",
+    "typecheck": "turbo run typecheck",
+    "test": "turbo run test",
+    "test:integration": "pnpm --filter @alsaqaf/integration-tests test",
+    "db:start": "supabase start",
+    "db:stop": "supabase stop",
+    "db:reset": "supabase db reset",
+    "verify:lean": "cd packages/verification && lake build"
+  },
+  "devDependencies": {
+    "supabase": "2.40.7",
+    "turbo": "2.5.4",
+    "typescript": "5.8.3"
+  }
 }
