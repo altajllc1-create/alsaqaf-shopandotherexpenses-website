@@ -15,9 +15,37 @@ import {
 } from "lucide-react";
 import "./style.css";
 
-const url = import.meta.env.VITE_SUPABASE_URL;
-const anon = import.meta.env.VITE_SUPABASE_ANON_KEY;
-const supabase = url && anon ? createClient(url, anon) : null;
+const url = (import.meta.env.VITE_SUPABASE_URL || "").trim();
+const anon = (import.meta.env.VITE_SUPABASE_ANON_KEY || "").trim();
+
+// Explain a bad configuration on screen instead of crashing to a blank page.
+// Never echo the values themselves; only say what is wrong.
+function configProblem() {
+  if (!url && !anon) return null;
+  if (!url) return "VITE_SUPABASE_URL is missing.";
+  if (!anon) return "VITE_SUPABASE_ANON_KEY is missing.";
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return "VITE_SUPABASE_URL is not a valid web address. It must look like https://your-project.supabase.co (no quotes or spaces).";
+  }
+  if (parsed.protocol !== "https:") {
+    return "VITE_SUPABASE_URL must start with https://";
+  }
+  return null;
+}
+
+const configError = configProblem();
+let supabase = null;
+let clientError = "";
+if (url && anon && !configError) {
+  try {
+    supabase = createClient(url, anon);
+  } catch (e) {
+    clientError = e instanceof Error ? e.message : String(e);
+  }
+}
 
 const money = n =>
   Number(n || 0).toLocaleString("en-US", {
@@ -335,6 +363,22 @@ function App() {
 
   if (loading) {
     return <div className="loading">Loading workspace…</div>;
+  }
+
+  if (configError || clientError) {
+    return (
+      <div className="setup-screen">
+        <div className="setup-card">
+          <img src="/logo.jpg" />
+          <h1>Website configuration error</h1>
+          <p className="error">{configError || clientError}</p>
+          <p>
+            Fix the value in Vercel → Settings → Environment Variables, then
+            redeploy the site.
+          </p>
+        </div>
+      </div>
+    );
   }
 
   if (!supabase) {
