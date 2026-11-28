@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  BarChart3, CheckSquare, CreditCard, History, Languages, LayoutDashboard, LogOut, Menu, MonitorSmartphone,
+  Banknote, BarChart3, CheckSquare, CreditCard, History, Languages, LayoutDashboard, LogOut, Menu, MonitorSmartphone,
   ReceiptText, Settings as SettingsIcon, Truck, X
 } from "lucide-react";
 import { clientError, configError, rpc, supabase } from "./lib.js";
@@ -210,6 +210,7 @@ export default function App() {
             </div>
           </div>
           {can("fleet.read") && <a className="side-action" href="/drivers/"><Truck /> {t("driversFleet")}</a>}
+          {can("payroll.read") && <a className="side-action" href="/payroll/"><Banknote /> {t("driverPayments")}</a>}
           <button className="side-action" onClick={switchLocale}><Languages /> {t("language")}</button>
           <button className="side-action" onClick={() => { setSessions(true); setMenuOpen(false); }}><MonitorSmartphone /> {t("sessions")}</button>
           <button className="side-action" onClick={signOut}><LogOut /> {t("signOut")}</button>

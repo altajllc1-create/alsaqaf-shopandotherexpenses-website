@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { ExternalLink, LayoutDashboard, Link2, LogOut, Menu, ReceiptText, Truck, Users, X } from "lucide-react";
+import { Banknote, ExternalLink, LayoutDashboard, Link2, LogOut, Menu, ReceiptText, Truck, Users, X } from "lucide-react";
 import { apiRpc, configError, fleetRpc, supabase } from "./lib.js";
 import { Login, Mfa } from "./Auth.jsx";
 import { Drivers } from "./Drivers.jsx";
@@ -155,6 +155,7 @@ export default function App() {
         </nav>
         <div className="sidebar-foot">
           <a className="side-link" href="/"><ReceiptText /> Expenses website <ExternalLink className="tail" /></a>
+          {can("payroll.read") && <a className="side-link" href="/payroll/"><Banknote /> Driver Payments <ExternalLink className="tail" /></a>}
           <div className="user">
             <span className="avatar">{email.charAt(0) || "?"}</span>
             <div>

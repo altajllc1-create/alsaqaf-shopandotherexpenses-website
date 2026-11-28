@@ -1,0 +1,177 @@
+import React, { useCallback, useEffect, useState } from "react";
+import { Building2, ExternalLink, History as HistoryIcon, LogOut, Menu, ReceiptText, Settings as SettingsIcon, Sheet as SheetIcon, Truck, X } from "lucide-react";
+import { apiRpc, configError, pay, run, supabase, todayIso, weekStartFor } from "./lib.js";
+import { Login, Mfa } from "./Auth.jsx";
+import { Sheet } from "./Sheet.jsx";
+import { History } from "./History.jsx";
+import { Companies } from "./Companies.jsx";
+import { Settings } from "./Settings.jsx";
+import { ErrorNote, useLoad } from "./ui.jsx";
+
+const NAV = [
+  ["sheet", "Weekly Payments", SheetIcon],
+  ["history", "History", HistoryIcon],
+  ["companies", "Companies & Drivers", Building2],
+  ["settings", "Settings", SettingsIcon]
+];
+
+function readHash() {
+  const [page, week] = window.location.hash.slice(1).split("/");
+  return { page: NAV.some(n => n[0] === page) ? page : "sheet", week: /^\d{4}-\d{2}-\d{2}$/.test(week || "") ? week : null };
+}
+
+function Workspace({ ctx, session, signOut }) {
+  const perms = new Set(ctx.permissions || []);
+  const can = p => perms.has(p);
+  const [page, setPage] = useState(() => readHash().page);
+  const [weekStart, setWeekStart] = useState(() => readHash().week);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const org = useLoad(async () => {
+    const [settings, companies, drivers] = await Promise.all([
+      run(pay("settings").select("*").maybeSingle()),
+      run(pay("company").select("*").order("sort").order("name")),
+      run(pay("driver").select("*").order("sort").order("name"))
+    ]);
+    return { settings: settings || { default_pct: 12, week_start_dow: 0, formulas: {}, hidden_columns: [] }, companies, drivers };
+  }, []);
+  const settings = org.data?.settings;
+  const week = weekStart || (settings ? weekStartFor(todayIso(), settings.week_start_dow) : null);
+
+  useEffect(() => {
+    const onHash = () => {
+      const h = readHash();
+      setPage(h.page);
+      if (h.week) setWeekStart(h.week);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  useEffect(() => {
+    const want = page === "sheet" && weekStart ? `#sheet/${weekStart}` : `#${page}`;
+    if (window.location.hash !== want) window.history.pushState(null, "", want);
+  }, [page, weekStart]);
+  useEffect(() => { window.scrollTo(0, 0); }, [page]);
+
+  const go = key => {
+    setPage(key);
+    setMenuOpen(false);
+  };
+  const email = session?.user?.email || "";
+  const props = { can, settings, companies: org.data?.companies || [], drivers: org.data?.drivers || [], reloadOrg: org.reload };
+
+  return (
+    <div className={menuOpen ? "shell menu-open" : "shell"}>
+      <header className="topbar no-print">
+        <button className="icon-btn" onClick={() => setMenuOpen(true)} aria-label="Open menu"><Menu /></button>
+        <span className="topbar-title">Driver Payments</span>
+      </header>
+      <div className="scrim" onClick={() => setMenuOpen(false)} />
+
+      <aside className="sidebar no-print">
+        <div className="brand">
+          <img src={`${import.meta.env.BASE_URL}logo.jpg`} alt="" />
+          <div>
+            <b>ALSAQQAF</b>
+            <small>Driver Payments</small>
+          </div>
+          <button className="icon-btn close" onClick={() => setMenuOpen(false)} aria-label="Close menu"><X /></button>
+        </div>
+        <nav>
+          {NAV.map(([key, label, Icon]) => (
+            <button key={key} className={page === key ? "nav active" : "nav"} onClick={() => go(key)} aria-current={page === key ? "page" : undefined}>
+              <Icon /> {label}
+            </button>
+          ))}
+        </nav>
+        <div className="sidebar-foot">
+          <span className="side-heading">Other websites</span>
+          <a className="side-link" href="/"><ReceiptText /> Shop & Expenses <ExternalLink className="tail" /></a>
+          {can("fleet.read") && <a className="side-link" href="/drivers/"><Truck /> Drivers & Fleet <ExternalLink className="tail" /></a>}
+          <div className="user">
+            <span className="avatar">{email.charAt(0) || "?"}</span>
+            <div>
+              <b title={email}>{email}</b>
+              <small>{(ctx.roles || []).join(", ").replace(/_/g, " ")}</small>
+            </div>
+          </div>
+          <button className="side-link" onClick={signOut}><LogOut /> Sign out</button>
+        </div>
+      </aside>
+
+      <main className="main">
+        <ErrorNote error={org.error} />
+        {!org.data ? <div className="loading">Loading…</div> : (
+          <>
+            {page === "sheet" && <Sheet {...props} weekStart={week} setWeekStart={setWeekStart} goSettings={() => go("settings")} />}
+            {page === "history" && <History companies={props.companies} openWeek={w => { setWeekStart(w); go("sheet"); }} />}
+            {page === "companies" && <Companies {...props} />}
+            {page === "settings" && <Settings {...props} />}
+          </>
+        )}
+      </main>
+    </div>
+  );
+}
+
+export default function App() {
+  const [phase, setPhase] = useState("loading");
+  const [session, setSession] = useState(null);
+  const [ctx, setCtx] = useState(null);
+  const [error, setError] = useState("");
+
+  const evaluate = useCallback(async s => {
+    setSession(s);
+    if (!s) return setPhase("login");
+    const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
+    if (error) {
+      setError(error.message);
+      return setPhase("login");
+    }
+    setPhase(data.currentLevel === "aal2" ? "context" : "mfa");
+  }, []);
+
+  useEffect(() => {
+    if (!supabase) return;
+    supabase.auth.getSession().then(({ data }) => evaluate(data.session));
+    const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
+      if (event === "SIGNED_IN" || event === "SIGNED_OUT" || event === "MFA_CHALLENGE_VERIFIED") evaluate(s);
+    });
+    return () => sub.subscription.unsubscribe();
+  }, [evaluate]);
+
+  useEffect(() => {
+    if (phase !== "context") return;
+    apiRpc("my_context")
+      .then(c => {
+        setCtx(c);
+        setPhase(c?.tenant && (c.permissions || []).includes("payroll.read") ? "ready" : "denied");
+      })
+      .catch(e => {
+        setError(e.message);
+        setPhase("denied");
+      });
+  }, [phase]);
+
+  async function signOut() {
+    await supabase.auth.signOut();
+    setCtx(null);
+  }
+
+  if (configError) return <div className="center-screen"><div className="error">{configError}</div></div>;
+  if (phase === "loading" || phase === "context") return <div className="center-screen loading">Loading…</div>;
+  if (phase === "login") return <Login />;
+  if (phase === "mfa") return <Mfa onVerified={() => setPhase("context")} onSignOut={signOut} />;
+  if (phase === "denied") {
+    return (
+      <div className="center-screen">
+        <div className="notice-card">
+          <h1>No access</h1>
+          <p>{error || "This account doesn't have access to driver payments. Ask the owner to give you a role with payroll access."}</p>
+          <button className="btn primary" onClick={signOut}>Sign out</button>
+        </div>
+      </div>
+    );
+  }
+  return <Workspace ctx={ctx} session={session} signOut={signOut} />;
+}

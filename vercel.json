@@ -1,7 +1,7 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "vite",
-  "installCommand": "npm ci --prefix legacy --no-audit --no-fund && npm ci --prefix drivers --no-audit --no-fund",
-  "buildCommand": "npm run build --prefix legacy && npm run build --prefix drivers && cp -r drivers/dist legacy/dist/drivers",
+  "installCommand": "npm ci --prefix legacy --no-audit --no-fund && npm ci --prefix drivers --no-audit --no-fund && npm ci --prefix payroll --no-audit --no-fund",
+  "buildCommand": "npm run build --prefix legacy && npm run build --prefix drivers && npm run build --prefix payroll && cp -r drivers/dist legacy/dist/drivers && cp -r payroll/dist legacy/dist/payroll",
   "outputDirectory": "legacy/dist"
 }
