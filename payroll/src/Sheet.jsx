@@ -4,15 +4,16 @@ import {
   Trash2, UserPlus
 } from "lucide-react";
 import {
-  addDays, computeLine, fleet, fmtDay, fmtWeek, calculator, money, parseAmount, pay, payRpc, pctLabel, run, sortCompanies,
-  sortLines, STATUS, statusFor, statusInfo, sumRows, todayIso, visibleColumns, weekStartFor, FORMULA_STEPS
+  addDays, computeLine, computeStaff, fleet, fmtDay, fmtWeek, calculator, isStaff, money, parseAmount, pay, payRpc, pctLabel,
+  receiptInfo, RECEIPT_STATUS, run, sortCompanies, sortLines, STAFF_COLUMNS, STATUS, statusFor, statusInfo, sumRows, todayIso,
+  visibleColumns, weekStartFor, FORMULA_STEPS
 } from "./lib.js";
 import { Confirm, ErrorNote, Modal, useAction, useLoad } from "./ui.jsx";
 import { exportExcel, exportPdf } from "./exporters.js";
 
 // ------------------------------------------------------------- autosave
 
-function useAutosave() {
+function useAutosave(table) {
   const pending = useRef(new Map());
   const timers = useRef(new Map());
   const [state, setState] = useState({ status: "saved", error: "" });
@@ -24,7 +25,7 @@ function useAutosave() {
     if (!patch) return;
     pending.current.delete(id);
     try {
-      await run(pay("line").update(patch).eq("id", id));
+      await run(pay(table).update(patch).eq("id", id));
       if (!pending.current.size) setState({ status: "saved", error: "" });
     } catch (e) {
       pending.current.set(id, { ...patch, ...(pending.current.get(id) || {}) });
@@ -132,15 +133,17 @@ export function DriverForm({ companies, defaultCompany, driver, fleetDrivers, on
     const d = fleetDrivers.find(x => x.id === id);
     setF(s => ({ ...s, fleet_driver_id: id, ...(d ? { name: d.name, truck_number: d.unit_number || s.truck_number } : {}) }));
   }
+  const staff = isStaff(companies.find(c => c.id === f.company_id));
   async function submit(e) {
     e.preventDefault();
-    const row = { company_id: f.company_id, name: f.name.trim(), truck_number: f.truck_number.trim() || null, fleet_driver_id: f.fleet_driver_id || null };
+    const row = { company_id: f.company_id, name: f.name.trim(), truck_number: staff ? null : f.truck_number.trim() || null,
+      fleet_driver_id: staff ? null : f.fleet_driver_id || null };
     if ((await act.run(() => onSave(row))) !== undefined) onClose();
   }
   return (
-    <Modal title={title || (driver ? "Edit driver" : "Add driver")} onClose={onClose}>
+    <Modal title={title || (staff ? (driver ? "Edit office staff" : "Add office staff") : driver ? "Edit driver" : "Add driver")} onClose={onClose}>
       <form onSubmit={submit} className="form">
-        {fleetDrivers?.length > 0 && (
+        {!staff && fleetDrivers?.length > 0 && (
           <label>Pick from Driver Information <span className="hint-inline-plain">optional</span>
             <select value={f.fleet_driver_id} onChange={e => pickFleet(e.target.value)}>
               <option value="">— Not linked —</option>
@@ -150,15 +153,17 @@ export function DriverForm({ companies, defaultCompany, driver, fleetDrivers, on
             </select>
           </label>
         )}
-        <div className="grid g2">
-          <label>Driver name
+        <div className={staff ? "" : "grid g2"}>
+          <label>{staff ? "Name" : "Driver name"}
             <input value={f.name} onChange={e => set("name", e.target.value)} required autoFocus />
           </label>
-          <label>Truck number
-            <input value={f.truck_number} onChange={e => set("truck_number", e.target.value)} />
-          </label>
+          {!staff && (
+            <label>Truck number
+              <input value={f.truck_number} onChange={e => set("truck_number", e.target.value)} placeholder="e.g. 007" />
+            </label>
+          )}
         </div>
-        <label>Company
+        <label>Company / section
           <select value={f.company_id} onChange={e => set("company_id", e.target.value)} required>
             {companies.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
@@ -166,7 +171,7 @@ export function DriverForm({ companies, defaultCompany, driver, fleetDrivers, on
         <ErrorNote error={act.error} />
         <div className="modal-actions">
           <button type="button" className="btn" onClick={onClose}>Cancel</button>
-          <button className="btn primary" disabled={act.busy}>{driver ? "Save" : "Add driver"}</button>
+          <button className="btn primary" disabled={act.busy}>{driver ? "Save" : staff ? "Add person" : "Add driver"}</button>
         </div>
       </form>
     </Modal>
@@ -184,15 +189,30 @@ export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart,
   const weeks = useLoad(() => run(pay("week").select("id, week_start").order("week_start", { ascending: false })), []);
   const data = useLoad(async () => {
     const w = await run(pay("week").select("*").eq("week_start", weekStart).maybeSingle());
-    if (!w) return { week: null, lines: [] };
-    const lines = await run(pay("line").select("*").eq("week_id", w.id));
-    return { week: w, lines };
+    if (!w) return { weekStart, week: null, lines: [], receipts: [] };
+    const [lines, receipts] = await Promise.all([
+      run(pay("line").select("*").eq("week_id", w.id)),
+      run(pay("company_receipt").select("*").eq("week_id", w.id))
+    ]);
+    return { weekStart, week: w, lines, receipts };
   }, [weekStart]);
 
   const [lines, setLines] = useState([]);
-  useEffect(() => { setLines(data.data?.lines || []); }, [data.data]);
+  const [receipts, setReceipts] = useState([]);
+  useEffect(() => {
+    setLines(data.data?.lines || []);
+    setReceipts(data.data?.receipts || []);
+  }, [data.data]);
   const week = data.data?.week || null;
-  const save = useAutosave();
+  const saveLines = useAutosave("line");
+  const saveReceipts = useAutosave("company_receipt");
+  const save = {
+    status: [saveLines.status, saveReceipts.status].includes("error") ? "error"
+      : [saveLines.status, saveReceipts.status].includes("saving") ? "saving" : "saved",
+    error: saveLines.error || saveReceipts.error,
+    queue: saveLines.queue,
+    flushAll: () => Promise.all([saveLines.flushAll(), saveReceipts.flushAll()])
+  };
 
   const fleetDrivers = useLoad(async () => (can("fleet.read")
     ? run(fleet("driver_list").select("id, name, unit_number, active").order("name")) : []), []);
@@ -223,18 +243,53 @@ export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart,
   });
   const filtered = shown.length !== lines.length;
 
-  const groups = sortCompanies([...new Set(shown.map(l => l.company_id))].map(id => companyById[id] || { id, name: "Company", sort: 0 }))
-    .map(company => ({ company, lines: sortLines(shown.filter(l => l.company_id === company.id)) }));
+  const ids = new Set(shown.map(l => l.company_id));
   // keep empty active companies visible (so you can add their first driver) when not filtering
-  if (!filtered && week) {
-    for (const c of sortCompanies(companies.filter(c => c.active))) {
-      if (!groups.some(g => g.company.id === c.id)) groups.push({ company: c, lines: [] });
-    }
+  if (!filtered && week) companies.filter(c => c.active).forEach(c => ids.add(c.id));
+  const allGroups = sortCompanies([...ids].map(id => companyById[id] || { id, name: "Company", sort: 0 }))
+    .map(company => ({ company, lines: sortLines(shown.filter(l => l.company_id === company.id)) }));
+  const groups = allGroups.filter(g => !isStaff(g.company));      // trucking companies
+  const staffGroups = allGroups.filter(g => isStaff(g.company));  // office staff, always at the bottom
+
+  const computeFor = l => (isStaff(companyById[l.company_id]) ? computeStaff(l) : computeLine(l, formulas));
+  const totals = sumRows(groups.flatMap(g => g.lines).map(computeFor));            // drivers only
+  const staffTotals = sumRows(staffGroups.flatMap(g => g.lines).map(computeFor));  // office staff only
+  const paidAll = totals.paid_amount + staffTotals.paid_amount;
+  const outstandingAll = totals.outstanding + staffTotals.outstanding;
+  const unpaid = shown.map(computeFor).filter(c => c.owed > 0.004).length;
+
+  // company payments received (one row per trucking company per week)
+  const receiptCompanies = sortCompanies(companies.filter(c => !isStaff(c) && (c.active || lines.some(l => l.company_id === c.id))));
+  const receivedTotal = receipts.reduce((s, r) => s + (Number(r.amount) || 0), 0);
+  const notReceived = receiptCompanies.filter(c => (receipts.find(r => r.company_id === c.id)?.status || "not_received") !== "received").length;
+  useEffect(() => {
+    if (!week || !manage) return;
+    const need = receiptCompanies.filter(c => !receipts.some(r => r.company_id === c.id));
+    if (!need.length) return;
+    run(pay("company_receipt").upsert(need.map(c => ({ week_id: week.id, company_id: c.id })), { onConflict: "week_id,company_id", ignoreDuplicates: true }))
+      .then(() => run(pay("company_receipt").select("*").eq("week_id", week.id)))
+      .then(setReceipts)
+      .catch(() => { /* shown as read-only until the next load */ });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [week?.id, receipts.length, companies]);
+  function patchReceipt(rc, patch) {
+    if (!rc) return;
+    const extra = {};
+    if ("amount" in patch && patch.amount > 0 && !rc.received_date) extra.received_date = today;
+    const full = { ...patch, ...extra };
+    setReceipts(rs => rs.map(r => (r.id === rc.id ? { ...r, ...full } : r)));
+    saveReceipts.queue(rc.id, full);
   }
 
-  const computed = shown.map(l => computeLine(l, formulas));
-  const totals = sumRows(computed);
-  const unpaid = computed.filter(c => c.owed > 0.004).length;
+  // This week's sheet is created automatically the first time it's opened.
+  const autoCreated = useRef("");
+  useEffect(() => {
+    if (!manage || data.loading || !data.data || data.data.weekStart !== weekStart || data.data.week) return;
+    if (weekStart !== thisWeek || autoCreated.current === weekStart) return;
+    autoCreated.current = weekStart;
+    createWeek();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data.loading, data.data, weekStart]);
 
   const missing = week ? drivers.filter(d => d.active && companyById[d.company_id]?.active && !lines.some(l => l.driver_id === d.id)) : [];
   const allEmpty = lines.every(l => isEmpty(l));
@@ -244,12 +299,12 @@ export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart,
     const next = { ...line, ...patch };
     const extra = {};
     if ("paid_amount" in patch) {
-      const c = computeLine(next, formulas);
+      const c = computeFor(next);
       extra.status = statusFor(c);
       if (c.paid > 0 && !next.paid_date) extra.paid_date = today;
     }
     if (patch.status === "paid") {
-      const c = computeLine(next, formulas);
+      const c = computeFor(next);
       if (next.paid_amount === null || next.paid_amount === undefined) {
         if (c.driver_payment > 0) extra.paid_amount = c.driver_payment;
       }
@@ -307,14 +362,22 @@ export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart,
   }
 
   const exportArgs = (company = null) => {
-    const gs = company ? groups.filter(g => g.company.id === company.id) : groups.filter(g => g.lines.length);
-    const comp = gs.flatMap(g => g.lines).map(l => computeLine(l, formulas));
-    const t = sumRows(comp);
+    const only = g => (company ? g.company.id === company.id : g.lines.length > 0);
+    const gs = groups.filter(only);
+    const sg = staffGroups.filter(only);
+    const t = sumRows(gs.flatMap(g => g.lines).map(computeFor));
+    const st = sumRows(sg.flatMap(g => g.lines).map(computeFor));
+    const rcs = receiptCompanies.filter(c => !company || c.id === company.id)
+      .map(c => ({ company: c, receipt: receipts.find(r => r.company_id === c.id) || {} }));
+    const summary = company && isStaff(company)
+      ? [["Office Staff Pay", money(st.driver_payment)], ["Paid", money(st.paid_amount)], ["Still Owed", money(st.outstanding)]]
+      : [["Load Pay", money(t.load_pay)], ["Fuel", money(t.fuel)], ["Deductions", money(t.deduction)], ["Driver Payed", money(t.driver_payment)],
+        ["Net", money(t.net)], ...(sg.length ? [["Office Staff", money(st.driver_payment)]] : []),
+        ["Paid", money(t.paid_amount + st.paid_amount)], ["Still Owed", money(t.outstanding + st.outstanding)],
+        ["Pay Received", money(rcs.reduce((s, x) => s + (Number(x.receipt.amount) || 0), 0))]];
     return {
-      week, groups: gs, columns, defaultPct: settings?.default_pct ?? 12, company,
-      title: company ? company.name : undefined,
-      summary: [["Load Pay", money(t.load_pay)], ["Fuel", money(t.fuel)], ["Deductions", money(t.deduction)],
-        ["Driver Payments", money(t.driver_payment)], ["Net", money(t.net)], ["Paid", money(t.paid_amount)], ["Still Owed", money(t.outstanding)]]
+      week, groups: gs, staffGroups: sg, receipts: rcs, columns, defaultPct: settings?.default_pct ?? 12, company,
+      title: company ? company.name : undefined, summary
     };
   };
   async function doExport(kind, company = null) {
@@ -332,17 +395,151 @@ export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart,
   const [exportError, setExportError] = useState("");
   const alertError = e => setExportError(`Export failed: ${e.message || e}`);
 
+  // One spreadsheet table: a green header per company, its rows, and its totals.
+  let rowIndex = 0;
+  function renderTable(groupList, cols, fn, { grand, staff } = {}) {
+    const span = cols.length + 1;
+    return (
+      <div className="sheet-wrap">
+        <table className={staff ? "pay-sheet staff" : "pay-sheet"}>
+          <colgroup>{cols.map(c => <col key={c.key} className={`col-${staff && c.key === "driver_name" ? "staff_name" : c.key}`} />)}<col className="col-actions no-print" /></colgroup>
+          {groupList.map(({ company, lines: gl }) => {
+            const comp = gl.map(fn);
+            const t = sumRows(comp);
+            return (
+              <tbody key={company.id} className="company">
+                <tr className="company-head">
+                  <th colSpan={span}>
+                    <div className="company-bar">
+                      <span className="company-name">{company.name}{!company.active && <small> (archived)</small>}</span>
+                      <span className="company-meta">{gl.length} {staff ? (gl.length === 1 ? "person" : "people") : (gl.length === 1 ? "driver" : "drivers")}</span>
+                      <span className="company-actions no-print">
+                        {manage && company.active && <button className="chip" onClick={() => setAdding(company.id)}><Plus /> {staff ? "Person" : "Driver"}</button>}
+                        {gl.length > 0 && <button className="chip" onClick={() => doExport("xlsx", company)} disabled={!!busy}><FileSpreadsheet /> Excel</button>}
+                        {gl.length > 0 && <button className="chip" onClick={() => doExport("pdf", company)} disabled={!!busy}><FileText /> PDF</button>}
+                      </span>
+                    </div>
+                  </th>
+                </tr>
+                <tr className="col-head">
+                  {cols.map(c => (
+                    <th key={c.key} className={`k-${c.kind} c-${c.key}`}>{c.key === "pct_amount" ? pctLabel(gl, company.default_pct ?? settings?.default_pct ?? 12) : c.label}</th>
+                  ))}
+                  <th className="no-print" aria-label="Actions" />
+                </tr>
+                {gl.length === 0 && (
+                  <tr><td colSpan={span} className="empty-row">{staff ? "No office staff yet" : "No drivers in this company yet"}{manage ? ` — use “+ ${staff ? "Person" : "Driver"}” above.` : "."}</td></tr>
+                )}
+                {gl.map((l, i) => {
+                  const c = comp[i];
+                  const r = rowIndex++;
+                  const [, statusLabel, tone] = statusInfo(l.status);
+                  return (
+                    <tr key={l.id} className={`line ${tone}`}>
+                      {cols.map(col => {
+                        const cls = `k-${col.kind} c-${col.key}`;
+                        const dis = !manage;
+                        switch (col.kind) {
+                          case "text":
+                            return (
+                              <td key={col.key} className={`${cls} driver-info`}>
+                                <TextInput value={l[col.key]} disabled={dis} r={r} c={col.key} label={col.label}
+                                  className={col.key === "driver_name" ? "strong" : ""}
+                                  onChange={v => patchLine(l, { [col.key]: col.key === "truck_number" ? v || null : v })}
+                                  onCommit={() => commitDriver(lines.find(x => x.id === l.id))} />
+                              </td>
+                            );
+                          case "count": case "money": case "pct":
+                            return (
+                              <td key={col.key} className={cls}>
+                                <AmountInput value={l[col.key]} kind={col.kind} disabled={dis} r={r} c={col.key} label={`${col.label}, ${l.driver_name}`}
+                                  onChange={v => patchLine(l, { [col.key]: v })} />
+                                {col.kind === "pct" && <span className="pct-sign">%</span>}
+                              </td>
+                            );
+                          case "calc":
+                            return (
+                              <td key={col.key} className={`${cls} calc${c[col.key] < 0 ? " neg" : ""}${col.key === "owed" && c.owed > 0 ? " owe" : ""}`}>
+                                {Number.isNaN(c[col.key]) ? <span className="formula-err" title="Check the formula in Settings">Error</span> : c[col.key] ? money(c[col.key]) : <span className="zero">–</span>}
+                              </td>
+                            );
+                          case "date":
+                            return (
+                              <td key={col.key} className={cls}>
+                                <input type="date" className="cell-input date" value={l.paid_date || ""} disabled={dis} data-r={r} data-c={col.key}
+                                  aria-label={`Date paid, ${l.driver_name}`} onChange={e => patchLine(l, { paid_date: e.target.value || null })} />
+                              </td>
+                            );
+                          case "status":
+                            return (
+                              <td key={col.key} className={cls}>
+                                <select className={`status-select ${tone}`} value={l.status} disabled={dis} data-r={r} data-c={col.key}
+                                  aria-label={`Payment status, ${l.driver_name}`} onChange={e => patchLine(l, { status: e.target.value })}>
+                                  {STATUS.map(([v, lab]) => <option key={v} value={v}>{lab}</option>)}
+                                </select>
+                                <span className="print-only">{statusLabel}</span>
+                              </td>
+                            );
+                          default:
+                            return (
+                              <td key={col.key} className={cls}>
+                                <TextInput value={l.notes} disabled={dis} r={r} c="notes" label={`Note, ${l.driver_name}`}
+                                  onChange={v => patchLine(l, { notes: v || null })} />
+                              </td>
+                            );
+                        }
+                      })}
+                      <td className="row-actions no-print">
+                        {manage && isEmpty(l) && (
+                          <button className="icon-btn tiny danger" title="Remove from this week" aria-label={`Remove ${l.driver_name} from this week`}
+                            onClick={() => setRemoving(l)}><Trash2 /></button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+                {gl.length > 0 && (
+                  <tr className="totals">
+                    {cols.map((col, i) => (i === 1 && !staff ? null :
+                      <td key={col.key} colSpan={i === 0 && !staff ? 2 : 1} className={`k-${col.kind} c-${col.key}${t[col.key] < 0 ? " neg" : ""}`}>
+                        {i === 0 ? <b>{staff ? "Office staff total" : "Total"}</b> : col.kind === "count" ? (t.blocks || "") : (col.kind === "money" || col.kind === "calc") && col.key in t ? money(t[col.key]) : ""}
+                      </td>
+                    ))}
+                    <td className="no-print" />
+                  </tr>
+                )}
+              </tbody>
+            );
+          })}
+          {grand && groupList.filter(g => g.lines.length).length > 1 && (
+            <tbody>
+              <tr className="grand">
+                {cols.map((col, i) => (i === 1 ? null :
+                  <td key={col.key} colSpan={i === 0 ? 2 : 1} className={`k-${col.kind} c-${col.key}`}>
+                    {i === 0 ? <b>GRAND TOTAL · ALL COMPANIES</b> : col.kind === "count" ? (grand.blocks || "") : (col.kind === "money" || col.kind === "calc") && col.key in grand ? money(grand[col.key]) : ""}
+                  </td>
+                ))}
+                <td className="no-print" />
+              </tr>
+            </tbody>
+          )}
+        </table>
+      </div>
+    );
+  }
+
   // ---- render
   const cards = [
     ["Total Load Pay", totals.load_pay],
     ["Total Fuel", totals.fuel],
     ["Total Deductions", totals.deduction, totals.tolls ? `plus ${money(totals.tolls)} tolls` : ""],
-    ["Total Driver Payments", totals.driver_payment],
+    ["Total Driver Payments", totals.driver_payment, "Driver Payed column"],
     ["Total Net", totals.net],
-    ["Total Paid", totals.paid_amount, "", "good"],
-    ["Outstanding / Not Paid", totals.outstanding, unpaid ? `Owed to ${unpaid} driver${unpaid === 1 ? "" : "s"}` : totals.driver_payment ? "Everyone is paid" : "", totals.outstanding > 0 ? "bad" : "good"]
+    ...(staffGroups.length ? [["Office Staff Pay", staffTotals.driver_payment, "Separate from driver totals"]] : []),
+    ["Total Paid", paidAll, staffTotals.paid_amount ? "Drivers and office staff" : "", "good"],
+    ["Outstanding / Not Paid", outstandingAll, unpaid ? `Owed to ${unpaid} ${unpaid === 1 ? "person" : "people"}` : totals.driver_payment || staffTotals.driver_payment ? "Everyone is paid" : "", outstandingAll > 0 ? "bad" : "good"],
+    ...(receiptCompanies.length ? [["Pay Received", receivedTotal, notReceived ? `${notReceived} compan${notReceived === 1 ? "y" : "ies"} not fully received` : "All received"]] : [])
   ];
-  let rowIndex = 0;
 
   return (
     <>
@@ -385,7 +582,7 @@ export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart,
         <div className="panel create-week">
           <CalendarDays className="big" />
           <h2>No payment sheet for {fmtWeek(weekStart)} yet</h2>
-          <p>Creating it copies your companies and {drivers.filter(d => d.active).length} active drivers. All payment numbers start blank; earlier weeks stay as they are.</p>
+          <p>Creating it copies your companies, drivers and office staff ({drivers.filter(d => d.active).length} rows). All payment numbers start blank; earlier weeks stay as they are. The current week is created automatically.</p>
           {manage ? (
             <button className="btn primary" onClick={createWeek} disabled={create.busy}><Plus /> Create weekly payment sheet</button>
           ) : <p className="muted">Ask someone with payroll access to create it.</p>}
@@ -427,131 +624,62 @@ export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart,
             </div>
           )}
 
-          <div className="sheet-wrap">
-            <table className="pay-sheet">
-              <colgroup>{columns.map(c => <col key={c.key} className={`col-${c.key}`} />)}<col className="col-actions no-print" /></colgroup>
-              {groups.map(({ company, lines: gl }) => {
-                const comp = gl.map(l => computeLine(l, formulas));
-                const t = sumRows(comp);
-                return (
-                  <tbody key={company.id} className="company">
-                    <tr className="company-head">
-                      <th colSpan={columns.length + 1}>
-                        <div className="company-bar">
-                          <span className="company-name">{company.name}{!company.active && <small> (archived)</small>}</span>
-                          <span className="company-meta">{gl.length} driver{gl.length === 1 ? "" : "s"}</span>
-                          <span className="company-actions no-print">
-                            {manage && company.active && <button className="chip" onClick={() => setAdding(company.id)}><Plus /> Driver</button>}
-                            {gl.length > 0 && <button className="chip" onClick={() => doExport("xlsx", company)} disabled={!!busy}><FileSpreadsheet /> Excel</button>}
-                            {gl.length > 0 && <button className="chip" onClick={() => doExport("pdf", company)} disabled={!!busy}><FileText /> PDF</button>}
-                          </span>
-                        </div>
-                      </th>
-                    </tr>
-                    <tr className="col-head">
-                      {columns.map(c => (
-                        <th key={c.key} className={`k-${c.kind} c-${c.key}`}>{c.key === "pct_amount" ? pctLabel(gl, company.default_pct ?? settings?.default_pct ?? 12) : c.label}</th>
-                      ))}
-                      <th className="no-print" aria-label="Actions" />
-                    </tr>
-                    {gl.length === 0 && (
-                      <tr><td colSpan={columns.length + 1} className="empty-row">No drivers in this company yet{manage ? " — use “+ Driver” above." : "."}</td></tr>
-                    )}
-                    {gl.map((l, i) => {
-                      const c = comp[i];
-                      const r = rowIndex++;
-                      const [, statusLabel, tone] = statusInfo(l.status);
-                      return (
-                        <tr key={l.id} className={`line ${tone}`}>
-                          {columns.map(col => {
-                            const cls = `k-${col.kind} c-${col.key}`;
-                            const dis = !manage;
-                            switch (col.kind) {
-                              case "text":
-                                return (
-                                  <td key={col.key} className={`${cls} driver-info`}>
-                                    <TextInput value={l[col.key]} disabled={dis} r={r} c={col.key} label={col.label}
-                                      className={col.key === "driver_name" ? "strong" : ""}
-                                      onChange={v => patchLine(l, { [col.key]: col.key === "truck_number" ? v || null : v })}
-                                      onCommit={() => commitDriver(lines.find(x => x.id === l.id))} />
-                                  </td>
-                                );
-                              case "count": case "money": case "pct":
-                                return (
-                                  <td key={col.key} className={cls}>
-                                    <AmountInput value={l[col.key]} kind={col.kind} disabled={dis} r={r} c={col.key} label={`${col.label}, ${l.driver_name}`}
-                                      onChange={v => patchLine(l, { [col.key]: v })} />
-                                    {col.kind === "pct" && <span className="pct-sign">%</span>}
-                                  </td>
-                                );
-                              case "calc":
-                                return (
-                                  <td key={col.key} className={`${cls} calc${c[col.key] < 0 ? " neg" : ""}${col.key === "owed" && c.owed > 0 ? " owe" : ""}`}>
-                                    {Number.isNaN(c[col.key]) ? <span className="formula-err" title="Check the formula in Settings">Error</span> : c[col.key] ? money(c[col.key]) : <span className="zero">–</span>}
-                                  </td>
-                                );
-                              case "date":
-                                return (
-                                  <td key={col.key} className={cls}>
-                                    <input type="date" className="cell-input date" value={l.paid_date || ""} disabled={dis} data-r={r} data-c={col.key}
-                                      aria-label={`Date paid, ${l.driver_name}`} onChange={e => patchLine(l, { paid_date: e.target.value || null })} />
-                                  </td>
-                                );
-                              case "status":
-                                return (
-                                  <td key={col.key} className={cls}>
-                                    <select className={`status-select ${tone}`} value={l.status} disabled={dis} data-r={r} data-c={col.key}
-                                      aria-label={`Payment status, ${l.driver_name}`} onChange={e => patchLine(l, { status: e.target.value })}>
-                                      {STATUS.map(([v, lab]) => <option key={v} value={v}>{lab}</option>)}
-                                    </select>
-                                    <span className="print-only">{statusLabel}</span>
-                                  </td>
-                                );
-                              default:
-                                return (
-                                  <td key={col.key} className={cls}>
-                                    <TextInput value={l.notes} disabled={dis} r={r} c="notes" label={`Notes, ${l.driver_name}`}
-                                      onChange={v => patchLine(l, { notes: v || null })} />
-                                  </td>
-                                );
-                            }
-                          })}
-                          <td className="row-actions no-print">
-                            {manage && isEmpty(l) && (
-                              <button className="icon-btn tiny danger" title="Remove from this week" aria-label={`Remove ${l.driver_name} from this week`}
-                                onClick={() => setRemoving(l)}><Trash2 /></button>
-                            )}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                    {gl.length > 0 && (
-                      <tr className="totals">
-                        {columns.map((col, i) => (
-                          <td key={col.key} className={`k-${col.kind} c-${col.key}${t[col.key] < 0 ? " neg" : ""}`}>
-                            {i === 0 ? <b>Total</b> : col.kind === "count" ? (t.blocks || "") : (col.kind === "money" || col.kind === "calc") && col.key in t ? money(t[col.key]) : ""}
-                          </td>
-                        ))}
-                        <td className="no-print" />
+          {groups.length > 0 && renderTable(groups, columns, l => computeLine(l, formulas), { grand: totals })}
+
+          {staffGroups.length > 0 && (
+            <div className="section-gap">{renderTable(staffGroups, STAFF_COLUMNS, computeStaff, { staff: true })}</div>
+          )}
+
+          {receiptCompanies.length > 0 && !filtered && (
+            <div className="sheet-wrap receipts section-gap">
+              <table className="pay-sheet">
+                <colgroup><col className="col-r-company" /><col className="col-r-amount" /><col className="col-r-status" /><col className="col-r-date" /><col className="col-r-note" /></colgroup>
+                <tbody className="company">
+                  <tr className="company-head">
+                    <th colSpan={5}><div className="company-bar"><span className="company-name">COMPANY PAYMENTS RECEIVED</span>
+                      <span className="company-meta">{fmtWeek(weekStart)}</span></div></th>
+                  </tr>
+                  <tr className="col-head">
+                    <th>Company</th><th className="k-money">Pay Received</th><th>Pay Received Status</th><th>Date Received</th><th>Note</th>
+                  </tr>
+                  {receiptCompanies.map((c, i) => {
+                    const rc = receipts.find(r => r.company_id === c.id);
+                    const [, label, tone] = receiptInfo(rc?.status);
+                    const dis = !manage || !rc;
+                    const r = 5000 + i;
+                    return (
+                      <tr key={c.id} className={`line ${tone}`}>
+                        <td className="driver-info"><span className="cell-text strong">{c.name}</span></td>
+                        <td className="k-money">
+                          <AmountInput value={rc?.amount ?? null} kind="money" disabled={dis} r={r} c="r_amount" label={`Pay received, ${c.name}`}
+                            onChange={v => patchReceipt(rc, { amount: v })} />
+                        </td>
+                        <td className="k-status">
+                          <select className={`status-select ${tone}`} value={rc?.status || "not_received"} disabled={dis} data-r={r} data-c="r_status"
+                            aria-label={`Pay received status, ${c.name}`} onChange={e => patchReceipt(rc, { status: e.target.value })}>
+                            {RECEIPT_STATUS.map(([v, lab]) => <option key={v} value={v}>{lab}</option>)}
+                          </select>
+                          <span className="print-only">{label}</span>
+                        </td>
+                        <td>
+                          <input type="date" className="cell-input date" value={rc?.received_date || ""} disabled={dis} data-r={r} data-c="r_date"
+                            aria-label={`Date received, ${c.name}`} onChange={e => patchReceipt(rc, { received_date: e.target.value || null })} />
+                        </td>
+                        <td>
+                          <TextInput value={rc?.notes} disabled={dis} r={r} c="r_notes" label={`Note, ${c.name}`} onChange={v => patchReceipt(rc, { notes: v || null })} />
+                        </td>
                       </tr>
-                    )}
-                  </tbody>
-                );
-              })}
-              {groups.filter(g => g.lines.length).length > 1 && (
-                <tbody>
-                  <tr className="grand">
-                    {columns.map((col, i) => (
-                      <td key={col.key} className={`k-${col.kind} c-${col.key}`}>
-                        {i === 0 ? <b>GRAND TOTAL</b> : col.kind === "count" ? (totals.blocks || "") : (col.kind === "money" || col.kind === "calc") && col.key in totals ? money(totals[col.key]) : ""}
-                      </td>
-                    ))}
-                    <td className="no-print" />
+                    );
+                  })}
+                  <tr className="totals">
+                    <td><b>Total received</b></td>
+                    <td className="k-money">{money(receivedTotal)}</td>
+                    <td colSpan={3} className="left muted-cell">{notReceived ? `${notReceived} compan${notReceived === 1 ? "y" : "ies"} not fully received` : "All received"}</td>
                   </tr>
                 </tbody>
-              )}
-            </table>
-          </div>
+              </table>
+            </div>
+          )}
 
           <div className="sheet-foot no-print">
             <p className="formula-note">
