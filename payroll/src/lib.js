@@ -291,7 +291,7 @@ export const statusInfo = v => STATUS.find(s => s[0] === v) || STATUS[0];
 
 /** kind: text | count | money | pct | calc | date | status | notes */
 export const COLUMNS = [
-  // Same order and names as the Google Sheet; Date Paid and Still Owed are extras at the end.
+  // Same order and names as the Google Sheet; Date Paid and Still Owed are extras, and Note sits at the far right.
   { key: "truck_number", label: "Truck#", kind: "text", fixed: true },
   { key: "driver_name", label: "Driver", kind: "text", fixed: true },
   { key: "blocks", label: "Blocks / Loads", kind: "count" },
@@ -307,9 +307,9 @@ export const COLUMNS = [
   { key: "net", label: "Net", kind: "calc" },
   { key: "paid_amount", label: "Driver Payment", kind: "money" },
   { key: "status", label: "Status", kind: "status", fixed: true },
-  { key: "notes", label: "Note", kind: "notes" },
   { key: "paid_date", label: "Date Paid", kind: "date" },
-  { key: "owed", label: "Still Owed", kind: "calc" }
+  { key: "owed", label: "Still Owed", kind: "calc" },
+  { key: "notes", label: "Note", kind: "notes" }
 ];
 
 // Office staff rows: a name, what they're owed this week, and what was paid.
@@ -318,9 +318,9 @@ export const STAFF_COLUMNS = [
   { key: "driver_payment", label: "Pay", kind: "money" },
   { key: "paid_amount", label: "Paid", kind: "money" },
   { key: "status", label: "Status", kind: "status" },
-  { key: "notes", label: "Note", kind: "notes" },
   { key: "paid_date", label: "Date Paid", kind: "date" },
-  { key: "owed", label: "Still Owed", kind: "calc" }
+  { key: "owed", label: "Still Owed", kind: "calc" },
+  { key: "notes", label: "Note", kind: "notes" }
 ];
 export const isStaff = company => company?.kind === "staff";
 /** Staff pay is simple: owed = pay − paid (the trucking formulas don't apply). */

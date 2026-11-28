@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  CalendarDays, Check, ChevronLeft, ChevronRight, CircleAlert, FileSpreadsheet, FileText, Loader2, Plus, Printer, Search,
+  CalendarDays, Check, Pencil, ChevronLeft, ChevronRight, CircleAlert, FileSpreadsheet, FileText, Loader2, Plus, Printer, Search,
   Trash2, UserPlus
 } from "lucide-react";
 import {
@@ -118,6 +118,113 @@ function TextInput({ value, onChange, onCommit, disabled, r, c, label, className
   );
 }
 
+/**
+ * Note cell: one or two lines of the note while you look at the sheet; click (or arrow/Enter into it)
+ * and it opens into a larger box for longer notes. Enter moves to the next row, Shift+Enter adds a line.
+ */
+function NoteCell({ value, onChange, disabled, r, c, label }) {
+  const [editing, setEditing] = useState(false);
+  const text = value || "";
+  if (editing && !disabled) {
+    return (
+      <div className="note-cell">
+        <textarea className="note-edit" value={text} aria-label={label} data-r={r} data-c={c} autoFocus rows={4}
+          placeholder="Type a note…"
+          onFocus={e => { const n = e.target.value.length; e.target.setSelectionRange(n, n); }}
+          onChange={e => onChange(e.target.value)}
+          onBlur={() => setEditing(false)}
+          onKeyDown={e => {
+            if (e.key === "Escape") { e.currentTarget.blur(); return; }
+            if (e.key === "Enter" && !e.shiftKey) moveFocus(e);
+          }} />
+      </div>
+    );
+  }
+  return (
+    <div className={`note-view${text ? "" : " empty"}`} tabIndex={disabled ? -1 : 0} role={disabled ? undefined : "button"}
+      aria-label={disabled ? undefined : `${label}${text ? `: ${text}` : " (empty)"}`} title={text || undefined}
+      data-r={disabled ? undefined : r} data-c={disabled ? undefined : c}
+      onFocus={() => !disabled && setEditing(true)}
+      onClick={() => !disabled && setEditing(true)}>
+      {text || (disabled ? "" : <span className="note-ph">Add note</span>)}
+    </div>
+  );
+}
+
+// ------------------------------------------------------------- company percentage
+
+/** Shown from the green company header: change one company's percentage, for this week and/or later weeks. */
+function PctDialog({ company, gl, weekStart, isPastWeek, laterWeeks, defaultPct, onApply, onClose }) {
+  const act = useAction();
+  const rates = [...new Set(gl.map(l => Number(l.pct)))];
+  const current = rates.length === 1 ? rates[0] : rates.length === 0 ? Number(defaultPct) : null;
+  const [text, setText] = useState(current === null ? "" : String(+current.toFixed(3)));
+  const [scope, setScope] = useState(isPastWeek ? "week" : "week_forward");
+  const n = text.trim() === "" ? NaN : Number(text.trim().replace(/%$/, ""));
+  const valid = Number.isFinite(n) && n >= 0 && n <= 100 && /^\d+(\.\d{1,3})?%?$/.test(text.trim());
+  const thisWeek = scope !== "forward";
+  const changing = thisWeek ? gl.filter(l => l.status !== "paid" && Number(l.pct) !== n) : [];
+  const withNumbers = changing.filter(l => Number(l.load_pay) > 0);
+  const paidKept = thisWeek ? gl.filter(l => l.status === "paid" && Number(l.pct) !== n) : [];
+  const fmt = p => `${+Number(p).toFixed(3)}%`;
+  const options = [
+    ["week_forward", "This week and future weeks", `Changes the ${fmtWeek(weekStart)} sheet and every new week from now on.`],
+    ["week", "This week only", `Changes the ${fmtWeek(weekStart)} sheet only. New weeks keep using ${fmt(defaultPct)}.`],
+    ["forward", "Future weeks only", `This sheet keeps its current percentage. New weeks start using the new one.`]
+  ];
+  async function submit(e) {
+    e.preventDefault();
+    if (!valid) return;
+    if ((await act.run(() => onApply(n, scope))) !== undefined) onClose();
+  }
+  return (
+    <Modal title={`${company.name} — percentage`} sub="Only this company changes. Other companies keep their own percentage." onClose={onClose}>
+      <form onSubmit={submit} className="form">
+        <label>New percentage
+          <span className="pct-field">
+            <input value={text} onChange={e => setText(e.target.value)} inputMode="decimal" autoFocus required
+              aria-invalid={text !== "" && !valid} placeholder="e.g. 12.5" />
+            <span>%</span>
+          </span>
+          <small className="hint">
+            {current === null ? `This week's rows use different percentages (${rates.map(fmt).join(", ")}).` : `This week: ${fmt(current)}.`}
+            {" "}New weeks: {fmt(defaultPct)}. Any number from 0 to 100; decimals like 12.5 are fine.
+          </small>
+        </label>
+        {text !== "" && !valid && <div className="error" role="alert">Enter a percentage between 0 and 100 (up to 3 decimals).</div>}
+        <fieldset className="scope-choice">
+          <legend>Apply to</legend>
+          {options.map(([v, label, help]) => (
+            <label key={v} className={scope === v ? "on" : ""}>
+              <input type="radio" name="scope" value={v} checked={scope === v} onChange={() => setScope(v)} />
+              <span><b>{label}</b><small>{help}</small></span>
+            </label>
+          ))}
+        </fieldset>
+        {valid && (
+          <div className="pct-impact" role="status">
+            {thisWeek && (changing.length
+              ? <p>{changing.length} row{changing.length === 1 ? "" : "s"} on this sheet will change to {fmt(n)}
+                  {withNumbers.length ? <> — <b>{withNumbers.length} already {withNumbers.length === 1 ? "has" : "have"} load pay entered, so {withNumbers.length === 1 ? "its" : "their"} totals will be recalculated.</b></> : "."}</p>
+              : <p>No rows on this sheet need to change.</p>)}
+            {paidKept.length > 0 && (
+              <p>{paidKept.length} row{paidKept.length === 1 ? " is" : "s are"} marked <b>Paid</b> and will keep {paidKept.length === 1 ? "its" : "their"} current percentage
+                ({paidKept.map(l => l.driver_name).join(", ")}). To change {paidKept.length === 1 ? "it" : "them"}, set the status back first.</p>
+            )}
+            {scope !== "week" && <p>New weeks will use {fmt(n)}{laterWeeks ? ` (including ${laterWeeks} upcoming sheet${laterWeeks === 1 ? "" : "s"} already created, except Paid rows)` : ""}.</p>}
+            <p className="muted">Earlier weeks are never changed.</p>
+          </div>
+        )}
+        <ErrorNote error={act.error} />
+        <div className="modal-actions">
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button className="btn primary" disabled={!valid || act.busy}>{valid ? `Apply ${fmt(n)}` : "Apply"}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
 // ------------------------------------------------------------- add driver
 
 export function DriverForm({ companies, defaultCompany, driver, fleetDrivers, onSave, onClose, title }) {
@@ -223,6 +330,7 @@ export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart,
   const [adding, setAdding] = useState(null);
   const [removing, setRemoving] = useState(null);
   const [deletingWeek, setDeletingWeek] = useState(false);
+  const [editingPct, setEditingPct] = useState(null); // company id
   const [busy, setBusy] = useState("");
   const create = useAction();
 
@@ -329,6 +437,23 @@ export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart,
     } catch { /* the line itself is saved; the driver list keeps its old value */ }
   }
 
+  // Weeks after this one that are still current/upcoming (week_end >= today). Older weeks are never touched.
+  const laterWeekIds = (weeks.data || []).filter(w => w.week_start > weekStart && addDays(w.week_start, 6) >= today).map(w => w.id);
+
+  /** Change one company's percentage. Rows marked Paid and earlier weeks keep what they had. */
+  async function applyPct(company, pct, scope) {
+    await save.flushAll();
+    const weekIds = [...(scope !== "forward" && week ? [week.id] : []), ...(scope !== "week" ? laterWeekIds : [])];
+    if (scope !== "week") await run(pay("company").update({ default_pct: pct }).eq("id", company.id));
+    if (weekIds.length) {
+      await run(pay("line").update({ pct }).eq("company_id", company.id).in("week_id", weekIds).neq("status", "paid"));
+    }
+    if (scope !== "forward" && week) {
+      setLines(ls => ls.map(l => (l.company_id === company.id && l.status !== "paid" ? { ...l, pct } : l)));
+    }
+    if (scope !== "week") reloadOrg();
+  }
+
   async function createWeek() {
     const r = await create.run(() => payRpc("open_week", { p_start: weekStart }));
     if (r !== undefined) {
@@ -412,6 +537,25 @@ export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart,
                   <th colSpan={span}>
                     <div className="company-bar">
                       <span className="company-name">{company.name}{!company.active && <small> (archived)</small>}</span>
+                      {!staff && (() => {
+                        // The rate shown is the one the open (not Paid) rows use; Paid rows keep the rate they were paid at.
+                        const open = gl.filter(l => l.status !== "paid");
+                        const fallback = company.default_pct ?? settings?.default_pct ?? 12;
+                        const p = pctLabel(open.length ? open : gl, fallback);
+                        const paidOther = open.length ? pctLabel(gl.filter(l => l.status === "paid" && `${+Number(l.pct).toFixed(3)}%` !== p), fallback) : null;
+                        const paidNote = paidOther && gl.some(l => l.status === "paid" && `${+Number(l.pct).toFixed(3)}%` !== p)
+                          ? (paidOther === "%" ? "Paid rows keep their rate" : `Paid rows keep ${paidOther}`) : "";
+                        const next = +Number(fallback).toFixed(3) + "%";
+                        return (
+                          <span className="company-pct">
+                            Percentage: <b>{p === "%" ? "mixed" : p}</b>
+                            {p !== next && p !== "%" && <small className="no-print"> (new weeks {next})</small>}
+                            {paidNote && <small className="no-print"> · {paidNote}</small>}
+                            {manage && <button className="chip pct-edit no-print" onClick={() => setEditingPct(company.id)}
+                              aria-label={`Edit ${company.name} percentage`}><Pencil /> Edit</button>}
+                          </span>
+                        );
+                      })()}
                       <span className="company-meta">{gl.length} {staff ? (gl.length === 1 ? "person" : "people") : (gl.length === 1 ? "driver" : "drivers")}</span>
                       <span className="company-actions no-print">
                         {manage && company.active && <button className="chip" onClick={() => setAdding(company.id)}><Plus /> {staff ? "Person" : "Driver"}</button>}
@@ -423,7 +567,7 @@ export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart,
                 </tr>
                 <tr className="col-head">
                   {cols.map(c => (
-                    <th key={c.key} className={`k-${c.kind} c-${c.key}`}>{c.key === "pct_amount" ? pctLabel(gl, company.default_pct ?? settings?.default_pct ?? 12) : c.label}</th>
+                    <th key={c.key} className={`k-${c.kind} c-${c.key}`}>{c.key === "pct_amount" ? pctLabel(gl.some(l => l.status !== "paid") ? gl.filter(l => l.status !== "paid") : gl, company.default_pct ?? settings?.default_pct ?? 12) : c.label}</th>
                   ))}
                   <th className="no-print" aria-label="Actions" />
                 </tr>
@@ -483,7 +627,7 @@ export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart,
                           default:
                             return (
                               <td key={col.key} className={cls}>
-                                <TextInput value={l.notes} disabled={dis} r={r} c="notes" label={`Note, ${l.driver_name}`}
+                                <NoteCell value={l.notes} disabled={dis} r={r} c="notes" label={`Note, ${l.driver_name}`}
                                   onChange={v => patchLine(l, { notes: v || null })} />
                               </td>
                             );
@@ -703,6 +847,16 @@ export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart,
         <DriverForm companies={companies.filter(c => c.active)} defaultCompany={adding} fleetDrivers={fleetDrivers.data || []}
           title="Add driver to this week" onSave={addDriver} onClose={() => setAdding(null)} />
       )}
+      {editingPct && (() => {
+        const company = companyById[editingPct];
+        if (!company) return null;
+        return (
+          <PctDialog company={company} gl={lines.filter(l => l.company_id === company.id)} weekStart={weekStart}
+            isPastWeek={!!week && week.week_end < today} laterWeeks={laterWeekIds.length}
+            defaultPct={company.default_pct ?? settings?.default_pct ?? 12}
+            onApply={(pct, scope) => applyPct(company, pct, scope)} onClose={() => setEditingPct(null)} />
+        );
+      })()}
       {removing && (
         <Confirm title="Remove from this week?" confirmLabel="Remove"
           message={`${removing.driver_name} will be taken off the ${fmtWeek(weekStart)} sheet. They stay in your driver list.`}
