@@ -121,12 +121,12 @@ export const INPUT_VARS = {
   deduction: "Deduction",
   tolls: "Tolls",
   credit: "Credit",
-  paid: "Amount actually paid"
+  paid: "Driver Payment (amount actually paid)"
 };
 // Calculated in this order; each formula may use the inputs and anything calculated above it.
 export const FORMULA_STEPS = [
   ["pct_amount", "Percentage amount", "The money in the 12% column."],
-  ["driver_payment", "Driver Payment", "Leave empty to type each driver's payment by hand."],
+  ["driver_payment", "Driver Payed", "Leave empty to type each driver's amount by hand."],
   ["total", "Total", ""],
   ["net", "Net", ""],
   ["owed", "Still owed to driver", "What's left to pay after the amount actually paid."]
@@ -291,25 +291,51 @@ export const statusInfo = v => STATUS.find(s => s[0] === v) || STATUS[0];
 
 /** kind: text | count | money | pct | calc | date | status | notes */
 export const COLUMNS = [
-  { key: "truck_number", label: "Truck #", kind: "text", fixed: true },
-  { key: "driver_name", label: "Driver Name", kind: "text", fixed: true },
+  // Same order and names as the Google Sheet; Date Paid and Still Owed are extras at the end.
+  { key: "truck_number", label: "Truck#", kind: "text", fixed: true },
+  { key: "driver_name", label: "Driver", kind: "text", fixed: true },
   { key: "blocks", label: "Blocks / Loads", kind: "count" },
   { key: "load_pay", label: "Load Pay", kind: "money" },
   { key: "pct", label: "Rate", kind: "pct" },
   { key: "pct_amount", label: "%", kind: "calc" },
   { key: "fuel", label: "Fuel", kind: "money" },
   { key: "deduction", label: "Deduction", kind: "money" },
-  { key: "tolls", label: "Tolls", kind: "money" },
   { key: "credit", label: "Credit", kind: "money" },
-  { key: "driver_payment", label: "Driver Payment", kind: "money" },
+  { key: "tolls", label: "Tolls", kind: "money" },
+  { key: "driver_payment", label: "Driver Payed", kind: "money" },
   { key: "total", label: "Total", kind: "calc" },
   { key: "net", label: "Net", kind: "calc" },
-  { key: "paid_amount", label: "Driver Payment (Paid)", kind: "money" },
+  { key: "paid_amount", label: "Driver Payment", kind: "money" },
+  { key: "status", label: "Status", kind: "status", fixed: true },
+  { key: "notes", label: "Note", kind: "notes" },
   { key: "paid_date", label: "Date Paid", kind: "date" },
-  { key: "owed", label: "Still Owed", kind: "calc" },
-  { key: "status", label: "Payment Status", kind: "status", fixed: true },
-  { key: "notes", label: "Notes", kind: "notes" }
+  { key: "owed", label: "Still Owed", kind: "calc" }
 ];
+
+// Office staff rows: a name, what they're owed this week, and what was paid.
+export const STAFF_COLUMNS = [
+  { key: "driver_name", label: "Name", kind: "text" },
+  { key: "driver_payment", label: "Pay", kind: "money" },
+  { key: "paid_amount", label: "Paid", kind: "money" },
+  { key: "status", label: "Status", kind: "status" },
+  { key: "notes", label: "Note", kind: "notes" },
+  { key: "paid_date", label: "Date Paid", kind: "date" },
+  { key: "owed", label: "Still Owed", kind: "calc" }
+];
+export const isStaff = company => company?.kind === "staff";
+/** Staff pay is simple: owed = pay − paid (the trucking formulas don't apply). */
+export function computeStaff(line) {
+  const dp = num(line.driver_payment), paid = num(line.paid_amount);
+  const z = { blocks: 0, load_pay: 0, pct: 0, pct_amount: 0, fuel: 0, deduction: 0, tolls: 0, credit: 0, total: 0, net: 0 };
+  return { ...z, driver_payment: dp, paid, paid_amount: paid, owed: round2(dp - paid) };
+}
+
+export const RECEIPT_STATUS = [
+  ["not_received", "Not Received", "red"],
+  ["partial", "Partially Received", "yellow"],
+  ["received", "Received", "green"]
+];
+export const receiptInfo = v => RECEIPT_STATUS.find(s => s[0] === v) || RECEIPT_STATUS[0];
 export const HIDEABLE = COLUMNS.filter(c => !c.fixed);
 
 /** The percentage header for a group of lines: "12%" when they share one rate. */
@@ -331,7 +357,9 @@ export function sortLines(lines) {
     || String(a.truck_number || "~").localeCompare(String(b.truck_number || "~"), undefined, { numeric: true })
     || a.driver_name.localeCompare(b.driver_name));
 }
-export const sortCompanies = list => [...list].sort((a, b) => (a.sort - b.sort) || a.name.localeCompare(b.name));
+// Trucking companies by their order; Office Staff always last.
+export const sortCompanies = list => [...list].sort((a, b) =>
+  ((a.kind === "staff") - (b.kind === "staff")) || (!a.active - !b.active) || (a.sort - b.sort) || a.name.localeCompare(b.name));
 
 export function download(filename, blob) {
   const a = document.createElement("a");

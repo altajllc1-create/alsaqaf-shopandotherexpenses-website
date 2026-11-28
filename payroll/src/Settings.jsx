@@ -137,11 +137,12 @@ function General({ settings, editable, onSaved }) {
 function Backup({ settings, companies, drivers }) {
   const act = useAction();
   async function load() {
-    const [weeks, lines] = await Promise.all([
+    const [weeks, lines, receipts] = await Promise.all([
       run(pay("week").select("*").order("week_start")),
-      fetchAll(() => pay("line").select("*").order("id"))
+      fetchAll(() => pay("line").select("*").order("id")),
+      fetchAll(() => pay("company_receipt").select("*").order("id"))
     ]);
-    return { weeks, lines };
+    return { weeks, lines, receipts };
   }
   const stamp = new Date().toISOString().slice(0, 10);
   return (
@@ -150,15 +151,17 @@ function Backup({ settings, companies, drivers }) {
       <p className="hint">Everything is saved in the database automatically. Download a copy any time to keep your own backup.</p>
       <div className="settings-actions start">
         <button className="btn" disabled={act.busy} onClick={() => act.run(async () => {
-          const { weeks, lines } = await load();
+          const { weeks, lines, receipts } = await load();
+          const receiptsByWeek = {};
+          for (const r of receipts) (receiptsByWeek[r.week_id] ||= []).push(r);
           const linesByWeek = {};
           for (const l of lines) (linesByWeek[l.week_id] ||= []).push(l);
           for (const k in linesByWeek) linesByWeek[k].sort((a, b) => (a.sort - b.sort) || String(a.truck_number || "~").localeCompare(String(b.truck_number || "~"), undefined, { numeric: true }));
-          await exportBackup({ weeks, linesByWeek, companies, drivers, columns: visibleColumns({ hidden_columns: [] }, true), defaultPct: settings.default_pct });
+          await exportBackup({ weeks, linesByWeek, receiptsByWeek, companies, drivers, columns: visibleColumns({ hidden_columns: [] }, true), defaultPct: settings.default_pct });
         })}><FileSpreadsheet /> Full backup (Excel)</button>
         <button className="btn" disabled={act.busy} onClick={() => act.run(async () => {
-          const { weeks, lines } = await load();
-          const body = JSON.stringify({ exported_at: new Date().toISOString(), settings, companies, drivers, weeks, lines }, null, 2);
+          const { weeks, lines, receipts } = await load();
+          const body = JSON.stringify({ exported_at: new Date().toISOString(), settings, companies, drivers, weeks, lines, company_receipts: receipts }, null, 2);
           download(`driver-payments-backup-${stamp}.json`, new Blob([body], { type: "application/json" }));
         })}><FileJson /> Full backup (JSON)</button>
       </div>

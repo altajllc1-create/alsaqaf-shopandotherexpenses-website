@@ -47,7 +47,7 @@
 .create-week p { max-width: 520px; margin: 0 0 10px; color: var(--muted); }
 
 /* summary cards */
-.cards { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 10px; margin-bottom: 18px; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-bottom: 18px; }
 .cards.compact { grid-template-columns: repeat(5, minmax(0, 1fr)); }
 .card { display: flex; flex-direction: column; gap: 3px; padding: 13px 14px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); box-shadow: var(--shadow); min-width: 0; }
 .card-label { font-size: 11.5px; font-weight: 500; color: var(--muted); }
@@ -190,7 +190,7 @@ code.var { color: var(--accent); font-size: 11.5px; font-weight: 400; }
 .backup-note svg { width: 16px; height: 16px; }
 
 @media (max-width: 1400px) {
-  .cards { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+
 }
 @media (max-width: 900px) {
   .company-bar { width: calc(100vw - 60px); }
@@ -243,4 +243,21 @@ code.var { color: var(--accent); font-size: 11.5px; font-weight: 400; }
   .company-bar { width: auto; padding: 4px 6px; position: static; }
   tbody.company { break-inside: avoid; }
   * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+}
+
+/* office staff and company payments received */
+.section-gap { margin-top: 18px; }
+.pay-sheet.staff, .receipts table.pay-sheet { width: auto; min-width: 0; }
+.receipts { display: inline-block; max-width: 100%; }
+.section-gap > .sheet-wrap { display: inline-block; max-width: 100%; }
+.col-staff_name { width: 220px; }
+.col-r-company { width: 230px; } .col-r-amount { width: 140px; } .col-r-status { width: 170px; } .col-r-date { width: 140px; } .col-r-note { width: 260px; }
+.pay-sheet .cell-text { display: block; padding: 0 9px; line-height: 33px; white-space: nowrap; }
+.pay-sheet .cell-text.strong { font-weight: 600; }
+.pay-sheet tr.totals td.left { text-align: left; }
+.pay-sheet tr.totals td.muted-cell { color: var(--muted); font-weight: 500; }
+.pay-sheet.staff td.c-driver_name, .pay-sheet.staff th.c-driver_name { position: static; box-shadow: none; min-width: 0; }
+@media print {
+  .receipts, .section-gap > .sheet-wrap { display: block; }
+  .pay-sheet.staff, .receipts table.pay-sheet { width: auto; }
 }

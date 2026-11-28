@@ -166,3 +166,49 @@ describe("payroll: weekly sheets", () => {
     });
   });
 });
+
+describe("payroll: office staff and company payments received", () => {
+  it("keeps office staff and duplicate driver names as separate rows, in their own companies", async () => {
+    await inRollbackTx(async (client) => {
+      await setup(client);
+      const lts = await one<{ id: string }>(client, "INSERT INTO pay.company (name, sort) VALUES ('LTS LOGISTICS', 50) RETURNING id");
+      const staff = await one<{ id: string; kind: string }>(client, "INSERT INTO pay.company (name, sort, kind) VALUES ('OFFICE STAFF', 1000, 'staff') RETURNING id, kind");
+      expect(staff.kind).toBe("staff");
+      await client.query("INSERT INTO pay.driver (company_id, name, truck_number) VALUES ($1, 'Sam Driver', '007')", [lts.id]);
+      await client.query("INSERT INTO pay.driver (company_id, name) VALUES ($1, 'Zaman')", [staff.id]);
+      const w = await openWeek(client, "2026-11-15");
+      const { rows } = await client.query(
+        "SELECT c.name AS company, l.driver_name, l.truck_number FROM pay.line l JOIN pay.company c ON c.id = l.company_id WHERE l.week_id = $1 ORDER BY c.sort, l.driver_name", [w]);
+      expect(rows).toEqual([
+        { company: "ALSAQQAF LOGISTICS LLC", driver_name: "Ali Driver", truck_number: "102" },
+        { company: "ALSAQQAF LOGISTICS LLC", driver_name: "Sam Driver", truck_number: "101" },
+        { company: "LTS LOGISTICS", driver_name: "Sam Driver", truck_number: "007" },
+        { company: "OFFICE STAFF", driver_name: "Zaman", truck_number: null },
+      ]);
+      expect(await errorCodeOf(client, "INSERT INTO pay.company (name, kind) VALUES ('X', 'other')")).toBe("23514");
+    });
+  });
+
+  it("records pay received per company per week and protects it from deletion", async () => {
+    await inRollbackTx(async (client) => {
+      const { c, co } = await setup(client);
+      const w = await openWeek(client, "2026-11-15");
+      const r = await one<{ id: string }>(client, "INSERT INTO pay.company_receipt (week_id, company_id) VALUES ($1, $2) RETURNING id", [w, c.id]);
+      expect(await errorCodeOf(client, "INSERT INTO pay.company_receipt (week_id, company_id) VALUES ($1, $2)", [w, c.id])).toBe("23505");
+      await client.query("UPDATE pay.company_receipt SET amount = 12500, status = 'received' WHERE id = $1", [r.id]);
+
+      expect(await errorCodeOf(client, "DELETE FROM pay.company_receipt WHERE id = $1", [r.id])).toBe("23001");
+      expect(await errorCodeOf(client, "DELETE FROM pay.week WHERE id = $1", [w])).toBe("23001");
+      expect((await one<{ r: string }>(client, "SELECT pay.remove_company($1) AS r", [c.id])).r).toBe("archived");
+
+      const auditor = await co.member("auditor");
+      await auditor.asMe();
+      expect((await one<{ n: string }>(client, "SELECT count(*) AS n FROM pay.company_receipt")).n).toBe("1");
+      expect((await client.query("UPDATE pay.company_receipt SET amount = 1 WHERE id = $1", [r.id])).rowCount).toBe(0);
+
+      const other = await company(client);
+      await other.asOwner();
+      expect((await one<{ n: string }>(client, "SELECT count(*) AS n FROM pay.company_receipt")).n).toBe("0");
+    });
+  });
+});

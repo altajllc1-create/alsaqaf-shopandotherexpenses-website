@@ -9,9 +9,10 @@ function CompanyForm({ company, onClose, onSaved }) {
   const [name, setName] = useState(company?.name || "");
   const [pct, setPct] = useState(company?.default_pct ?? "");
   const [sort, setSort] = useState(company?.sort ?? 0);
+  const [kind, setKind] = useState(company?.kind || "trucking");
   async function submit(e) {
     e.preventDefault();
-    const row = { name: name.trim(), default_pct: pct === "" ? null : Number(pct), sort: Number(sort) || 0 };
+    const row = { name: name.trim(), default_pct: pct === "" ? null : Number(pct), sort: Number(sort) || 0, kind };
     const ok = await act.run(() => run(company ? pay("company").update(row).eq("id", company.id) : pay("company").insert(row)));
     if (ok !== undefined) {
       onSaved();
@@ -23,6 +24,12 @@ function CompanyForm({ company, onClose, onSaved }) {
       <form onSubmit={submit} className="form">
         <label>Company name
           <input value={name} onChange={e => setName(e.target.value)} required autoFocus />
+        </label>
+        <label>Section type
+          <select value={kind} onChange={e => setKind(e.target.value)}>
+            <option value="trucking">Trucking company (drivers and trucks)</option>
+            <option value="staff">Office staff (people paid a set amount, shown at the bottom)</option>
+          </select>
         </label>
         <div className="grid g2">
           <label>Percentage for this company
@@ -169,16 +176,16 @@ export function Companies({ can, companies, drivers, reloadOrg }) {
                 <Building2 />
                 <div className="push">
                   <h2>{c.name}{!c.active && <span className="tag">Archived</span>}</h2>
-                  <small>{drivers.filter(d => d.company_id === c.id && d.active).length} active drivers{c.default_pct !== null ? ` · ${+Number(c.default_pct).toFixed(3)}%` : ""}</small>
+                  <small>{drivers.filter(d => d.company_id === c.id && d.active).length} active {c.kind === "staff" ? "people · office staff" : "drivers"}{c.default_pct !== null ? ` · ${+Number(c.default_pct).toFixed(3)}%` : ""}</small>
                 </div>
-                {manage && c.active && <button className="btn small" onClick={() => setEditDriver({ company_id: c.id })}><Plus /> Driver</button>}
+                {manage && c.active && <button className="btn small" onClick={() => setEditDriver({ company_id: c.id })}><Plus /> {c.kind === "staff" ? "Person" : "Driver"}</button>}
                 {manage && c.active && <button className="icon-btn" aria-label={`Edit ${c.name}`} onClick={() => setEditCompany(c)}><Pencil /></button>}
                 {manage && c.active && <button className="icon-btn danger" aria-label={`Remove ${c.name}`} onClick={() => setRemoveCompany(c)}><Trash2 /></button>}
                 {manage && !c.active && <button className="btn small" onClick={() => restore("company", c.id)}><RotateCcw /> Restore</button>}
               </div>
               <div className="table-wrap">
                 <table className="list">
-                  <thead><tr><th>Truck #</th><th>Driver</th><th>Driver Information</th><th /></tr></thead>
+                  <thead><tr><th>Truck#</th><th>{c.kind === "staff" ? "Name" : "Driver"}</th><th>Driver Information</th><th /></tr></thead>
                   <tbody>
                     {list.length === 0 && <tr><td colSpan={4} className="empty">No drivers yet.</td></tr>}
                     {list.map(d => {

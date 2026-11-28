@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from "react";
 import { ChevronRight, Search } from "lucide-react";
 import {
-  computeLine, fmtMonth, fmtShort, fmtWeek, money, monthKey, pay, run, sortCompanies, STATUS, statusInfo, sumRows
+  computeLine, computeStaff, fmtMonth, fmtShort, fmtWeek, isStaff, money, monthKey, pay, receiptInfo, run, sortCompanies, STATUS,
+  statusInfo, sumRows
 } from "./lib.js";
 import { ErrorNote, PageHeader, useLoad } from "./ui.jsx";
 
@@ -16,14 +17,15 @@ export async function fetchAll(make) {
 }
 
 export async function loadHistory() {
-  const [weeks, lines] = await Promise.all([
+  const [weeks, lines, receipts] = await Promise.all([
     run(pay("week").select("*").order("week_start", { ascending: false })),
-    fetchAll(() => pay("line").select("*").order("id"))
+    fetchAll(() => pay("line").select("*").order("id")),
+    fetchAll(() => pay("company_receipt").select("*").order("id"))
   ]);
-  return { weeks, lines };
+  return { weeks, lines, receipts };
 }
 
-const TABS = [["weeks", "Weekly history"], ["months", "Monthly totals"], ["drivers", "Driver & truck lookup"]];
+const TABS = [["weeks", "Weekly history"], ["companies", "By company"], ["months", "Monthly totals"], ["drivers", "Driver & truck lookup"]];
 
 export function History({ companies, openWeek }) {
   const h = useLoad(loadHistory, []);
@@ -39,8 +41,8 @@ export function History({ companies, openWeek }) {
   // every line with its week and calculated values
   const rows = useMemo(() => (h.data?.lines || []).map(l => {
     const w = weekById[l.week_id];
-    return { l, w, c: computeLine(l, w?.formulas) };
-  }).filter(r => r.w), [h.data, weekById]);
+    return { l, w, c: isStaff(companyById[l.company_id]) ? computeStaff(l) : computeLine(l, w?.formulas) };
+  }).filter(r => r.w), [h.data, weekById, companyById]);
 
   const years = [...new Set((h.data?.weeks || []).map(w => w.week_start.slice(0, 4)))].sort().reverse();
   const needle = q.trim().toLowerCase();
@@ -61,6 +63,13 @@ export function History({ companies, openWeek }) {
   const monthRows = Object.keys(byMonth).sort().reverse().map(k => ({ k, rs: byMonth[k], weeks: new Set(byMonth[k].map(r => r.l.week_id)).size }));
   const lookupRows = [...picked].sort((a, b) => b.w.week_start.localeCompare(a.w.week_start) || a.l.driver_name.localeCompare(b.l.driver_name));
   const all = sumRows(picked.map(r => r.c));
+  // week × company: what each company paid its drivers, and the pay received from it
+  const receiptOf = (weekId, companyId) => (h.data?.receipts || []).find(r => r.week_id === weekId && r.company_id === companyId);
+  const companyRows = Object.values(groupBy(picked, r => r.l.week_id + "|" + r.l.company_id))
+    .map(rs => ({ w: rs[0].w, company: companyById[rs[0].l.company_id] || { name: "Company", sort: 0 }, rs }))
+    .sort((a, b) => b.w.week_start.localeCompare(a.w.week_start)
+      || (isStaff(a.company) - isStaff(b.company)) || (!a.company.active - !b.company.active) || (a.company.sort - b.company.sort)
+      || a.company.name.localeCompare(b.company.name));
 
   return (
     <>
@@ -129,6 +138,37 @@ export function History({ companies, openWeek }) {
                         <td className={`r${t.outstanding > 0 ? " owe" : ""}`}>{money(t.outstanding)}</td>
                         <td>{!started ? <span className="muted">No payments yet</span> : unpaid ? <span className="pill red">Owed to {unpaid}</span> : <span className="pill green">All paid</span>}</td>
                         <td className="r"><ChevronRight className="chev" /></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            )}
+
+            {tab === "companies" && (
+              <table className="list">
+                <thead>
+                  <tr><th>Week</th><th>Company</th><th className="r">Drivers</th><th className="r">Load Pay</th><th className="r">Driver Payed</th>
+                    <th className="r">Net</th><th className="r">Driver Payment (paid)</th><th className="r">Still Owed</th><th className="r">Pay Received</th><th>Pay Received Status</th></tr>
+                </thead>
+                <tbody>
+                  {companyRows.length === 0 && <tr><td colSpan={10} className="empty">Nothing to show yet.</td></tr>}
+                  {companyRows.map(({ w, company: co, rs }) => {
+                    const t = sumRows(rs.map(r => r.c));
+                    const rc = isStaff(co) ? null : receiptOf(w.id, co.id);
+                    const [, label, tone] = receiptInfo(rc?.status);
+                    return (
+                      <tr key={w.id + co.id} className="clickable" onClick={() => openWeek(w.week_start)}>
+                        <td className="nowrap">{fmtWeek(w.week_start)}</td>
+                        <td><b>{co.name}</b></td>
+                        <td className="r">{rs.length}</td>
+                        <td className="r">{isStaff(co) ? "" : money(t.load_pay)}</td>
+                        <td className="r">{money(t.driver_payment)}</td>
+                        <td className="r">{isStaff(co) ? "" : money(t.net)}</td>
+                        <td className="r">{money(t.paid_amount)}</td>
+                        <td className={`r${t.outstanding > 0 ? " owe" : ""}`}>{money(t.outstanding)}</td>
+                        <td className="r">{rc ? money(Number(rc.amount) || 0) : ""}</td>
+                        <td>{rc ? <span className={`pill ${tone}`}>{label}</span> : isStaff(co) ? <span className="muted">Office staff</span> : ""}</td>
                       </tr>
                     );
                   })}
