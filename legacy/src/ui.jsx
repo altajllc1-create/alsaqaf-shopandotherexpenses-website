@@ -27,23 +27,7 @@ export function Modal({ title, sub, onClose, children, wide }) {
   );
 }
 
-export function Status({ value }) {
-  const { t } = useI18n();
-  return <span className={`status st-${value}`}>{t(`st_${value}`)}</span>;
-}
 
-export function Metric({ label, value, note, red, icon: Icon, tone }) {
-  return (
-    <div className={tone ? `metric tone-${tone}` : "metric"}>
-      <div className="metric-top">
-        <div className="metric-label">{label}</div>
-        {Icon && <span className="metric-icon"><Icon /></span>}
-      </div>
-      <div className={red ? "metric-value red" : "metric-value"}>{value}</div>
-      <div className="metric-note">{note}</div>
-    </div>
-  );
-}
 
 export function PageHeader({ title, sub, children }) {
   const { t } = useI18n();
@@ -118,23 +102,4 @@ export function useLoad(fn, deps) {
   return { ...state, reload: () => setTick(x => x + 1) };
 }
 
-export function PeriodPicker({ value, onChange, custom, onCustom }) {
-  const { t } = useI18n();
-  return (
-    <div className="period-picker">
-      <select value={value} onChange={e => onChange(e.target.value)}>
-        <option value="all">{t("allTime")}</option>
-        <option value="month">{t("thisMonth")}</option>
-        <option value="quarter">{t("thisQuarter")}</option>
-        <option value="year">{t("thisYear")}</option>
-        <option value="custom">{t("custom")}</option>
-      </select>
-      {value === "custom" && (
-        <>
-          <input type="date" value={custom.from || ""} onChange={e => onCustom({ ...custom, from: e.target.value })} />
-          <input type="date" value={custom.to || ""} onChange={e => onCustom({ ...custom, to: e.target.value })} />
-        </>
-      )}
-    </div>
-  );
-}
+

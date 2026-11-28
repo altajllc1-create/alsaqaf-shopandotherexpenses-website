@@ -110,7 +110,7 @@ export function downloadCsv(filename, header, data) {
     const s = v === null || v === undefined ? "" : String(v);
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
-  const csv = [header, ...data].map(r => r.map(esc).join(",")).join("\n");
+  const csv = "﻿" + [header, ...data].map(r => r.map(esc).join(",")).join("\n");
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
   a.download = filename;

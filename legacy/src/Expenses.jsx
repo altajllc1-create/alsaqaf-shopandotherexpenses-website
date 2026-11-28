@@ -1,406 +1,465 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Eye, Paperclip, Plus, Search } from "lucide-react";
-import { centsToInput, db, money, newKey, rows, rpc, supabase, toCents, today } from "./lib.js";
+import { Download, Paperclip, Pencil, Plus, RotateCcw, Search, Trash2, X } from "lucide-react";
+import { centsToInput, db, downloadCsv, localDate, money, newKey, rows, rpc, supabase, toCents, today } from "./lib.js";
 import { useI18n } from "./i18n.js";
-import { ErrorNote, Modal, PageHeader, Status, Tabs, useAction, useLoad } from "./ui.jsx";
+import { ErrorNote, Modal, PageHeader, Tabs, useAction, useLoad } from "./ui.jsx";
 
-const PAGE = 25;
+const PAGE = 50;
 
-/** Categories, units, vendors and tax rates used by forms. */
+/** Trucks, shops and expense types used by the form and the filters. */
 export function useRefData(deps = []) {
   return useLoad(async () => {
-    const [categories, units, vendors, taxRates] = await Promise.all([
+    const [categories, units, vendors] = await Promise.all([
       rows(db("expense_category").select("id,key,group,name_en,name_ar,is_active").order("group").order("name_en")),
       rows(db("unit").select("id,unit_number,status").order("unit_number")),
-      rows(db("vendor").select("id,name,is_active").order("name")),
-      rows(db("tax_rate").select("id,name,rate_bp").eq("is_active", true).order("name"))
+      rows(db("vendor").select("id,name,is_active").order("name"))
     ]);
-    return { categories, units, vendors, taxRates };
+    return { categories, units, vendors };
   }, deps);
 }
 
-export function Expenses({ ctx, can, openExpenseId, onOpenHandled }) {
+// Quick date ranges for the date filter.
+function presetRange(key) {
+  const d = new Date();
+  const y = d.getFullYear(), m = d.getMonth();
+  const iso = (yy, mm, dd) => localDate(new Date(yy, mm, dd));
+  switch (key) {
+    case "thisMonth": return { from: iso(y, m, 1), to: iso(y, m + 1, 0) };
+    case "lastMonth": return { from: iso(y, m - 1, 1), to: iso(y, m, 0) };
+    case "thisYear": return { from: `${y}-01-01`, to: `${y}-12-31` };
+    case "lastYear": return { from: `${y - 1}-01-01`, to: `${y - 1}-12-31` };
+    default: return { from: "", to: "" };
+  }
+}
+
+const EMPTY = { q: "", unit: "", vendor: "", range: "", from: "", to: "", paid: "" };
+
+export function Expenses({ ctx, can }) {
   const { t, locale } = useI18n();
-  const [tab, setTab] = useState("shop");
-  const [status, setStatus] = useState("");
-  const [q, setQ] = useState("");
+  const [f, setF] = useState(EMPTY);
   const [query, setQuery] = useState("");
+  const [view, setView] = useState("list"); // list | months | deleted
   const [page, setPage] = useState(0);
-  const [form, setForm] = useState(null); // { expense? , group }
-  const [detail, setDetail] = useState(null);
-  const ref = useRefData([form === null]);
+  const [form, setForm] = useState(null); // {} for new, row for edit
+  const [deleting, setDeleting] = useState(null);
+  const [tick, setTick] = useState(0);
+  const ref = useRefData([tick]);
+  const act = useAction();
+  const set = patch => { setF(s => ({ ...s, ...patch })); setPage(0); };
 
   useEffect(() => {
-    const h = setTimeout(() => {
-      setQuery(q.trim());
-      setPage(0);
-    }, 250);
+    const h = setTimeout(() => { setQuery(f.q.trim()); setPage(0); }, 250);
     return () => clearTimeout(h);
-  }, [q]);
+  }, [f.q]);
 
-  useEffect(() => {
-    if (openExpenseId) {
-      setDetail(openExpenseId);
-      onOpenHandled?.();
-    }
-  }, [openExpenseId]);
-
-  const group = tab === "all" ? null : tab;
-  const list = useLoad(async () => {
-    let qb = db("expense_list").select("*", { count: "exact" });
-    if (group) qb = qb.contains("groups", [group]);
-    if (status) qb = qb.eq("status", status);
+  const deleted = view === "deleted";
+  const filters = [query, f.unit, f.vendor, f.from, f.to, f.paid, deleted];
+  const applyFilters = qb => {
+    qb = deleted ? qb.eq("status", "voided") : qb.neq("status", "voided");
     if (query) qb = qb.ilike("search_text", `%${query.toLowerCase()}%`);
-    qb = qb.order("expense_date", { ascending: false }).order("number", { ascending: false }).range(page * PAGE, page * PAGE + PAGE - 1);
-    const [{ data, count }, total] = await Promise.all([
-      rows(qb),
-      rpc("expense_list_total", { p_group: group, p_q: query || null, p_status: status || null })
-    ]);
-    return { data, count, total };
-  }, [group, status, query, page]);
+    if (f.unit) qb = qb.eq("unit_id", f.unit);
+    if (f.vendor) qb = qb.eq("vendor_id", f.vendor);
+    if (f.from) qb = qb.gte("expense_date", f.from);
+    if (f.to) qb = qb.lte("expense_date", f.to);
+    if (f.paid === "paid") qb = qb.eq("status", "paid");
+    if (f.paid === "unpaid") qb = qb.neq("status", "paid");
+    return qb.order("expense_date", { ascending: false }).order("number", { ascending: false });
+  };
+  const list = useLoad(async () => {
+    if (view === "months") return { data: [], count: 0 };
+    return rows(applyFilters(db("expense_list").select("*", { count: "exact" })).range(page * PAGE, page * PAGE + PAGE - 1));
+  }, [...filters, page, view, tick]);
+  const totals = useLoad(() => rpc("expense_totals", {
+    p_q: query || null, p_unit: f.unit || null, p_vendor: f.vendor || null, p_from: f.from || null, p_to: f.to || null,
+    p_paid: f.paid === "paid" ? true : f.paid === "unpaid" ? false : null
+  }), [...filters, tick]);
 
-  const counts = useLoad(async () => {
-    const c = async g => {
-      let qb = db("expense_list").select("id", { count: "exact", head: true }).neq("status", "voided");
-      if (g) qb = qb.contains("groups", [g]);
-      const { count, error } = await qb;
-      if (error) throw new Error(error.message);
-      return count;
-    };
-    const [shop, other, all] = await Promise.all([c("shop"), c("other"), c(null)]);
-    return { shop, other, all };
-  }, [list.data]);
-
-  const refresh = () => list.reload();
+  const refresh = () => setTick(x => x + 1);
   const pages = Math.max(1, Math.ceil((list.data?.count || 0) / PAGE));
+  const filtered = JSON.stringify({ ...f, q: f.q.trim() }) !== JSON.stringify(EMPTY);
+  const units = ref.data?.units || [];
+  const vendors = ref.data?.vendors || [];
+  const catName = names => (names || "").split(", ").filter(n => !/uncategori[sz]ed/i.test(n)).join(", ");
+  const tot = totals.data || {};
+
+  async function exportCsv() {
+    await act.run(async () => {
+      const all = [];
+      for (let from = 0; ; from += 1000) {
+        const chunk = await rows(applyFilters(db("expense_list").select("*")).range(from, from + 999));
+        all.push(...chunk);
+        if (chunk.length < 1000) break;
+      }
+      downloadCsv(`truck-expenses-${today()}.csv`,
+        [t("date"), t("number"), t("unit"), t("vendor"), t("category"), t("description"), t("amount"), t("paidCol")],
+        all.map(x => [x.expense_date, x.number, x.unit_number || "", x.vendor_name || "", x.category_names || "", x.description,
+          centsToInput(x.total_minor), x.status === "paid" ? t("paid") : t("notPaid")]));
+    });
+  }
+  function exportMonths() {
+    downloadCsv(`monthly-totals-${today()}.csv`, [t("month"), t("expenseCount"), t("total")],
+      (tot.months || []).map(m => [m.month, m.count, centsToInput(m.total_minor)]));
+  }
+  async function togglePaid(x) {
+    if (await act.run(() => rpc("set_expense_paid", { p_id: x.id, p_paid: x.status !== "paid" }))) refresh();
+  }
+  async function restore(x) {
+    if (await act.run(() => rpc("restore_expense", { p_id: x.id }))) refresh();
+  }
+  const monthLabel = m => new Date(`${m}-15T12:00:00`).toLocaleDateString(locale === "ar" ? "ar" : "en-US", { month: "long", year: "numeric" });
 
   return (
     <>
       <PageHeader title={t("expenses")} sub={t("expensesSub")}>
+        <button className="secondary strong" onClick={view === "months" ? exportMonths : exportCsv} disabled={act.busy}>
+          <Download size={15} /> {t("exportCsv")}
+        </button>
         {can("expense.create") && (
-          <button className="primary" onClick={() => setForm({ group: group || "shop" })}>
-            <Plus size={16} /> {t("addExpense")}
-          </button>
+          <button className="primary" onClick={() => setForm({})}><Plus size={16} /> {t("addExpense")}</button>
         )}
       </PageHeader>
 
-      <section className="panel">
-        <Tabs
-          value={tab}
-          onChange={k => {
-            setTab(k);
-            setPage(0);
-          }}
-          items={[
-            ["shop", t("shop"), counts.data?.shop],
-            ["other", t("other"), counts.data?.other],
-            ["all", t("all"), counts.data?.all]
-          ]}
-        />
+      {!deleted && (
+        <div className="summary-strip">
+          <div><small>{filtered ? t("totalFiltered") : t("totalExpenses")}</small><b>{money(tot.total_minor, locale)}</b><span>{tot.count ?? 0} {t("expenseCount").toLowerCase()}</span></div>
+          <div><small>{t("notPaid")}</small><b className={Number(tot.unpaid_minor) > 0 ? "red" : ""}>{money(tot.unpaid_minor, locale)}</b></div>
+          <div><small>{t("thisMonthTotal")}</small><b>{money((tot.months || []).find(m => m.month === today().slice(0, 7))?.total_minor || 0, locale)}</b></div>
+        </div>
+      )}
 
-        <div className="history-tools">
+      <section className="panel">
+        <Tabs value={view} onChange={v => { setView(v); setPage(0); }}
+          items={[["list", t("allExpenses")], ["months", t("monthlyTotals")], ["deleted", t("deletedExpenses")]]} />
+
+        <div className="filters">
           <div className="search">
             <Search size={16} />
-            <input placeholder={t("search")} value={q} onChange={e => setQ(e.target.value)} />
+            <input placeholder={t("search")} value={f.q} onChange={e => set({ q: e.target.value })} aria-label={t("search")} />
           </div>
-          <select className="compact" value={status} onChange={e => { setStatus(e.target.value); setPage(0); }}>
-            <option value="">{t("allStatuses")}</option>
-            {["draft", "submitted", "approved", "rejected", "partially_paid", "paid", "voided"].map(s => (
-              <option key={s} value={s}>{t(`st_${s}`)}</option>
-            ))}
+          <select value={f.unit} onChange={e => set({ unit: e.target.value })} aria-label={t("unit")}>
+            <option value="">{t("allTrucks")}</option>
+            {units.map(u => <option key={u.id} value={u.id}>{u.unit_number}</option>)}
           </select>
-          <b>
-            {t("sectionTotal")}: {money(list.data?.total?.total_minor, locale)}
-          </b>
+          <select value={f.vendor} onChange={e => set({ vendor: e.target.value })} aria-label={t("vendor")}>
+            <option value="">{t("allShops")}</option>
+            {vendors.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+          </select>
+          <select value={f.range} aria-label={t("date")}
+            onChange={e => { const r = e.target.value; set({ range: r, ...(r === "custom" ? {} : presetRange(r)) }); }}>
+            <option value="">{t("anyDate")}</option>
+            {["thisMonth", "lastMonth", "thisYear", "lastYear", "custom"].map(k => <option key={k} value={k}>{t(k)}</option>)}
+          </select>
+          {f.range === "custom" && (
+            <>
+              <input type="date" value={f.from} onChange={e => set({ from: e.target.value })} aria-label={t("fromDate")} />
+              <input type="date" value={f.to} onChange={e => set({ to: e.target.value })} aria-label={t("toDate")} />
+            </>
+          )}
+          {!deleted && (
+            <select value={f.paid} onChange={e => set({ paid: e.target.value })} aria-label={t("paidCol")}>
+              <option value="">{t("paidAndNot")}</option>
+              <option value="paid">{t("paid")}</option>
+              <option value="unpaid">{t("notPaid")}</option>
+            </select>
+          )}
+          {filtered && <button className="text-link" onClick={() => { setF(EMPTY); setPage(0); }}><X size={13} /> {t("clearFilters")}</button>}
         </div>
 
-        <ErrorNote error={list.error} />
+        <ErrorNote error={list.error || totals.error || act.error} />
 
-        <div className="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>{t("date")}</th>
-                <th>{t("number")}</th>
-                <th>{t("unit")}</th>
-                <th>{t("vendor")}</th>
-                {tab === "all" && <th>{t("category")}</th>}
-                <th>{t("description")}</th>
-                <th className="num">{t("amount")}</th>
-                <th>{t("status")}</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {(list.data?.data || []).map(x => (
-                <tr key={x.id} className="clickable" onClick={() => setDetail(x.id)}>
-                  <td>{x.expense_date}</td>
-                  <td className="mono">{x.number}</td>
-                  <td>{x.unit_number || "—"}</td>
-                  <td>{x.vendor_name || "—"}</td>
-                  {tab === "all" && <td>{(x.groups || []).map(g => t(g)).join(", ")}</td>}
-                  <td>
-                    {x.description}
-                    {x.attachment_count > 0 && <Paperclip size={12} className="inline-icon" />}
-                  </td>
-                  <td className="num">
-                    <b>{money(x.total_minor, locale)}</b>
-                    {x.status === "partially_paid" && <small className="sub">{t("open")}: {money(x.open_minor, locale)}</small>}
-                  </td>
-                  <td><Status value={x.status} /></td>
-                  <td>
-                    <button className="icon-action" title={t("open")} onClick={e => { e.stopPropagation(); setDetail(x.id); }}>
-                      <Eye size={15} />
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {!list.loading && !(list.data?.data || []).length && <div className="empty">{t("noExpenses")}</div>}
-        </div>
-
-        {pages > 1 && (
-          <div className="pager">
-            <button className="secondary" disabled={page === 0} onClick={() => setPage(p => p - 1)}>{t("prev")}</button>
-            <span>{page + 1} / {pages}</span>
-            <button className="secondary" disabled={page + 1 >= pages} onClick={() => setPage(p => p + 1)}>{t("next")}</button>
+        {view === "months" ? (
+          <div className="table-wrap">
+            <table>
+              <thead><tr><th>{t("month")}</th><th className="num">{t("expenseCount")}</th><th className="num">{t("total")}</th></tr></thead>
+              <tbody>
+                {(tot.months || []).map(m => (
+                  <tr key={m.month} className="clickable" onClick={() => {
+                    const [y, mm] = m.month.split("-").map(Number);
+                    set({ range: "custom", from: localDate(new Date(y, mm - 1, 1)), to: localDate(new Date(y, mm, 0)) });
+                    setView("list");
+                  }}>
+                    <td><b>{monthLabel(m.month)}</b></td><td className="num">{m.count}</td><td className="num"><b>{money(m.total_minor, locale)}</b></td>
+                  </tr>
+                ))}
+                {(tot.months || []).length > 0 && (
+                  <tr className="total-row"><td><b>{t("total")}</b></td><td className="num">{tot.count}</td><td className="num"><b>{money(tot.total_minor, locale)}</b></td></tr>
+                )}
+              </tbody>
+            </table>
+            {!totals.loading && !(tot.months || []).length && <div className="empty">{t("noExpenses")}</div>}
+            {(tot.months || []).length > 0 && <p className="hint pad">{t("monthHint")}</p>}
           </div>
+        ) : (
+          <>
+            {deleted && <p className="hint pad">{t("deletedHint")}</p>}
+            <div className="table-wrap">
+              <table className="expense-table">
+                <thead>
+                  <tr>
+                    <th>{t("date")}</th><th>{t("unit")}</th><th>{t("vendor")}</th><th>{t("description")}</th>
+                    <th className="num">{t("amount")}</th><th>{t("paidCol")}</th><th aria-label={t("actions")}></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(list.data?.data || []).map(x => {
+                    const editable = !deleted && (["draft", "rejected"].includes(x.status) ? can("expense.create") : can("expense.void"));
+                    return (
+                      <tr key={x.id} className={editable ? "clickable" : ""} onClick={() => editable && setForm(x)}>
+                        <td className="nowrap">{x.expense_date}<small className="sub mono">{x.number}</small></td>
+                        <td><b>{x.unit_number || "—"}</b></td>
+                        <td>{x.vendor_name || "—"}</td>
+                        <td>
+                          {x.description}
+                          {x.attachment_count > 0 && <Paperclip size={12} className="inline-icon" aria-label={t("receipts")} />}
+                          {catName(x.category_names) && <small className="sub">{catName(x.category_names)}</small>}
+                        </td>
+                        <td className="num"><b>{money(x.total_minor, locale)}</b></td>
+                        <td onClick={e => e.stopPropagation()}>
+                          {deleted ? <span className="status st-voided">{t("deleted")}</span>
+                            : ["draft", "submitted", "rejected"].includes(x.status) ? <span className="status st-draft">{t("notSaved")}</span>
+                            : can("payment.record") ? (
+                              <button className={`paid-toggle ${x.status === "paid" ? "on" : ""}`} disabled={act.busy} onClick={() => togglePaid(x)}
+                                title={x.status === "paid" ? t("markNotPaid") : t("markPaid")}>
+                                {x.status === "paid" ? t("paid") : t("notPaid")}
+                              </button>
+                            ) : <span className={`status ${x.status === "paid" ? "st-paid" : "st-submitted"}`}>{x.status === "paid" ? t("paid") : t("notPaid")}</span>}
+                        </td>
+                        <td className="nowrap" onClick={e => e.stopPropagation()}><div className="row-actions">
+                          {deleted ? (
+                            can("expense.void") && <button className="secondary small" disabled={act.busy} onClick={() => restore(x)}><RotateCcw size={13} /> {t("restore")}</button>
+                          ) : (
+                            <>
+                              {editable && <button className="icon-action" title={t("edit")} aria-label={`${t("edit")} ${x.number}`} onClick={() => setForm(x)}><Pencil size={15} /></button>}
+                              {can("expense.void") && <button className="icon-action danger" title={t("delete")} aria-label={`${t("delete")} ${x.number}`} onClick={() => setDeleting(x)}><Trash2 size={15} /></button>}
+                            </>
+                          )}
+                        </div></td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              {!list.loading && !(list.data?.data || []).length && <div className="empty">{deleted ? t("noDeleted") : t("noExpenses")}</div>}
+            </div>
+            {pages > 1 && (
+              <div className="pager">
+                <button className="secondary" disabled={page === 0} onClick={() => setPage(p => p - 1)}>{t("prev")}</button>
+                <span>{page + 1} / {pages}</span>
+                <button className="secondary" disabled={page + 1 >= pages} onClick={() => setPage(p => p + 1)}>{t("next")}</button>
+              </div>
+            )}
+          </>
         )}
       </section>
 
       {form && (
-        <ExpenseForm
-          ctx={ctx}
-          can={can}
-          ref_={ref}
-          initial={form}
-          onClose={() => setForm(null)}
-          onSaved={e => {
-            setForm(null);
-            refresh();
-            setDetail(e.id);
-          }}
-        />
+        <ExpenseForm ctx={ctx} can={can} ref_={ref} row={form.id ? form : null} onClose={() => setForm(null)}
+          onSaved={() => { setForm(null); refresh(); }} />
       )}
-      {detail && (
-        <ExpenseDetail
-          id={detail}
-          ctx={ctx}
-          can={can}
-          onClose={() => setDetail(null)}
-          onChanged={refresh}
-          onEdit={e => {
-            setDetail(null);
-            setForm({ expense: e });
-          }}
-        />
+      {deleting && (
+        <Modal title={t("deleteTitle")} onClose={() => setDeleting(null)}>
+          <p className="confirm-text">
+            <b>{deleting.number}</b> · {deleting.expense_date} · {deleting.unit_number || "—"} · {deleting.vendor_name || "—"} · <b>{money(deleting.total_minor, locale)}</b>
+          </p>
+          <p className="confirm-text">{t("deleteMsg")}</p>
+          <DeleteButtons onClose={() => setDeleting(null)} onConfirm={async () => { await rpc("delete_expense", { p_id: deleting.id }); refresh(); }} />
+        </Modal>
       )}
     </>
   );
 }
 
-// ------------------------------------------------------------------ form
-
-function blankLine(categoryId = "") {
-  return { category_id: categoryId, description: "", quantity: "1", price: "", tax_rate_id: "" };
+function DeleteButtons({ onConfirm, onClose }) {
+  const { t } = useI18n();
+  const act = useAction();
+  return (
+    <>
+      <ErrorNote error={act.error} />
+      <div className="modal-actions">
+        <button type="button" className="secondary" onClick={onClose}>{t("cancel")}</button>
+        <button type="button" className="primary danger" disabled={act.busy}
+          onClick={async () => { if (await act.run(async () => { await onConfirm(); return true; })) onClose(); }}>{t("delete")}</button>
+      </div>
+    </>
+  );
 }
 
-export function ExpenseForm({ ctx, can, ref_, initial, onClose, onSaved }) {
+// ------------------------------------------------------------------ add / edit
+
+export function ExpenseForm({ ctx, can, ref_, row, onClose, onSaved }) {
   const { t, locale } = useI18n();
-  const e0 = initial.expense;
-  const cats = (ref_.data?.categories || []).filter(c => c.is_active);
-  const defaultCat = cats.find(c => c.group === (initial.group || "shop"))?.id || "";
-  const [h, setH] = useState(() => ({
-    expense_date: e0?.expense_date || today(),
-    unit_id: e0?.unit_id || "",
-    vendor_id: e0?.vendor_id || "",
-    description: e0?.description || ""
-  }));
-  const [itemised, setItemised] = useState(() => (e0?.lines?.length || 0) > 1 || !!e0?.lines?.some(l => l.tax_rate_id));
-  const [lines, setLines] = useState(() =>
-    e0?.lines?.length
-      ? e0.lines.map(l => ({
-          category_id: l.category_id,
-          description: l.description || "",
-          quantity: String(Number(l.quantity)),
-          price: centsToInput(l.unit_price_minor),
-          tax_rate_id: l.tax_rate_id || ""
-        }))
-      : [blankLine(defaultCat)]
-  );
+  const cats = (ref_.data?.categories || []);
+  const firstShop = cats.find(c => c.is_active && c.group === "shop")?.id || "";
+  const full = useLoad(async () => {
+    if (!row) return null;
+    const [[e], lines, attachments] = await Promise.all([
+      rows(db("expense").select("*").eq("id", row.id)),
+      rows(db("expense_line").select("*").eq("expense_id", row.id).order("line_no")),
+      rows(db("attachment").select("*").eq("expense_id", row.id).order("uploaded_at"))
+    ]);
+    return { e, lines, attachments };
+  }, [row?.id]);
+
+  const [h, setH] = useState(null);
+  const [lines, setLines] = useState(null);
+  const [paid, setPaid] = useState(false);
   const [file, setFile] = useState(null);
   const [newUnit, setNewUnit] = useState(null);
   const [newVendor, setNewVendor] = useState(null);
   const act = useAction();
 
+  // fill the form once (new: defaults; edit: the saved expense)
   useEffect(() => {
-    if (!lines[0].category_id && defaultCat) setLines(ls => [{ ...ls[0], category_id: defaultCat }, ...ls.slice(1)]);
-  }, [defaultCat]);
-
-  const setLine = (i, patch) => setLines(ls => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
-
-  const preview = useMemo(() => {
-    let total = 0n;
-    for (const l of lines) {
-      const c = toCents(l.price);
-      if (c === null) return null;
-      const q = Number(l.quantity || 1);
-      const net = BigInt(Math.round(q * Number(c)));
-      const rate = (ref_.data?.taxRates || []).find(r => r.id === l.tax_rate_id)?.rate_bp || 0;
-      total += net + BigInt(Math.round((Number(net) * rate) / 10000));
+    if (h) return;
+    if (!row) {
+      setH({ expense_date: today(), unit_id: "", vendor_id: "", description: "" });
+      setLines([{ category_id: firstShop, description: "", quantity: "1", price: "", tax_rate_id: "" }]);
+      return;
     }
-    return total.toString();
-  }, [lines, ref_.data]);
+    if (!full.data) return;
+    const { e, lines: ls } = full.data;
+    setH({ expense_date: e.expense_date, unit_id: e.unit_id || "", vendor_id: e.vendor_id || "", description: e.description });
+    setLines(ls.map(l => ({ category_id: l.category_id, description: l.description || "", quantity: String(Number(l.quantity)),
+      price: centsToInput(l.unit_price_minor), tax_rate_id: l.tax_rate_id || "" })));
+    setPaid(e.status === "paid" || Number(e.paid_minor) > 0);
+  }, [full.data, row]);
+  useEffect(() => {
+    if (lines && !lines[0].category_id && firstShop) setLines(ls => [{ ...ls[0], category_id: firstShop }, ...ls.slice(1)]);
+  }, [firstShop]);
 
-  async function save(submit) {
-    await act.run(async () => {
-      let unitId = h.unit_id;
-      let vendorId = h.vendor_id;
-      if (newUnit?.unit_number) unitId = (await rpc("register_unit", { p: { unit_number: newUnit.unit_number } })).id;
-      if (newVendor?.name) vendorId = (await rpc("register_vendor", { p: { name: newVendor.name } })).id;
-      const payloadLines = lines.map((l, i) => {
-        const cents = toCents(l.price);
-        if (cents === null || cents === "0") throw new Error(`${t("amount")} (${i + 1})`);
-        if (!l.category_id) throw new Error(`${t("category")} (${i + 1})`);
-        return {
-          category_id: l.category_id,
-          unit_price_minor: cents,
-          quantity: itemised ? String(l.quantity || "1") : "1",
-          ...(itemised && l.description ? { description: l.description } : {}),
-          ...(itemised && l.tax_rate_id ? { tax_rate_id: l.tax_rate_id } : {})
-        };
-      });
-      const body = {
-        expense_date: h.expense_date,
-        description: h.description,
-        unit_id: unitId || null,
-        vendor_id: vendorId || null,
-        lines: payloadLines
-      };
-      let e;
-      if (e0) {
-        e = await rpc("update_expense_draft", { p_id: e0.id, p_expected_version: e0.version, p: body });
-        if (submit) e = await rpc("submit_expense", { p_id: e.id });
-      } else {
-        e = await rpc("create_expense", { p: { ...body, submit, idempotency_key: newKey() } });
-      }
-      if (file) await uploadReceipt(ctx, e.id, file);
-      onSaved(e);
-    });
+  if (!h || !lines) {
+    return <Modal title={row ? `${t("editExpense")} ${row.number}` : t("newExpense")} onClose={onClose}>
+      <ErrorNote error={full.error} /><div className="loading small">…</div></Modal>;
   }
 
-  const unitSelect = (
-    <label>
-      {t("unit")}
-      {newUnit ? (
-        <input autoFocus placeholder="Unit #" value={newUnit.unit_number} onChange={e => setNewUnit({ unit_number: e.target.value })} />
-      ) : (
-        <select value={h.unit_id} onChange={e => (e.target.value === "__new" ? setNewUnit({ unit_number: "" }) : setH({ ...h, unit_id: e.target.value }))}>
-          <option value="">{t("none")}</option>
-          {(ref_.data?.units || []).map(u => <option key={u.id} value={u.id}>{u.unit_number}</option>)}
-          {can("unit.manage") && <option value="__new">{t("addNewUnit")}</option>}
-        </select>
-      )}
-    </label>
-  );
-  const vendorSelect = (
-    <label>
-      {t("vendor")}
-      {newVendor ? (
-        <input autoFocus placeholder={t("name")} value={newVendor.name} onChange={e => setNewVendor({ name: e.target.value })} />
-      ) : (
-        <select value={h.vendor_id} onChange={e => (e.target.value === "__new" ? setNewVendor({ name: "" }) : setH({ ...h, vendor_id: e.target.value }))}>
-          <option value="">{t("none")}</option>
-          {(ref_.data?.vendors || []).filter(v => v.is_active || v.id === h.vendor_id).map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-          {can("vendor.manage") && <option value="__new">{t("addNewVendor")}</option>}
-        </select>
-      )}
-    </label>
-  );
+  const multi = lines.length > 1 || lines.some(l => Number(l.quantity) !== 1 || l.tax_rate_id);
+  const setLine = (i, patch) => setLines(ls => ls.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const catName = c => (locale === "ar" ? c.name_ar : c.name_en);
-  const catOptions = (
-    <>
-      {["shop", "other"].map(g => (
-        <optgroup key={g} label={t(g)}>
-          {cats.filter(c => c.group === g).map(c => <option key={c.id} value={c.id}>{catName(c)}</option>)}
-        </optgroup>
-      ))}
-    </>
-  );
+  const catOptions = ["shop", "other"].map(g => (
+    <optgroup key={g} label={t(g)}>
+      {cats.filter(c => c.group === g && (c.is_active || lines.some(l => l.category_id === c.id))).map(c => <option key={c.id} value={c.id}>{catName(c)}</option>)}
+    </optgroup>
+  ));
+  const partly = row && full.data && Number(full.data.e.paid_minor) > 0 && full.data.e.status !== "paid";
+
+  async function save(e) {
+    e.preventDefault();
+    const ok = await act.run(async () => {
+      let unitId = h.unit_id, vendorId = h.vendor_id;
+      if (newUnit?.trim()) unitId = (await rpc("register_unit", { p: { unit_number: newUnit.trim() } })).id;
+      if (newVendor?.trim()) vendorId = (await rpc("register_vendor", { p: { name: newVendor.trim() } })).id;
+      const payloadLines = lines.map((l, i) => {
+        const cents = toCents(l.price);
+        if (cents === null || cents === "0") throw new Error(`${t("amountMissing")}${lines.length > 1 ? ` (${i + 1})` : ""}`);
+        if (!l.category_id) throw new Error(t("category"));
+        return {
+          category_id: l.category_id, unit_price_minor: cents, quantity: String(l.quantity || "1"),
+          ...(l.description ? { description: l.description } : {}), ...(l.tax_rate_id ? { tax_rate_id: l.tax_rate_id } : {})
+        };
+      });
+      const p = { expense_date: h.expense_date, description: h.description, unit_id: unitId || null, vendor_id: vendorId || null, lines: payloadLines };
+      const saved = row
+        ? await rpc("save_expense", { p_id: row.id, p_expected_version: full.data.e.version, p, p_paid: paid })
+        : await rpc("save_expense", { p_id: null, p_expected_version: null, p: { ...p, idempotency_key: newKey() }, p_paid: paid });
+      if (file) await uploadReceipt(ctx, saved.id, file);
+      return true;
+    });
+    if (ok) onSaved();
+  }
+
+  async function openReceipt(a) {
+    const { data, error } = await supabase.storage.from("receipts").createSignedUrl(a.storage_key, 300);
+    if (error) return act.setError(error.message);
+    window.open(data.signedUrl, "_blank", "noopener");
+  }
 
   return (
-    <Modal title={e0 ? `${t("editExpense")} ${e0.number}` : t("newExpense")} onClose={onClose} wide={itemised}>
-      <form onSubmit={e => { e.preventDefault(); save(false); }}>
+    <Modal title={row ? `${t("editExpense")} ${row.number}` : t("newExpense")} onClose={onClose} wide={multi}>
+      <form onSubmit={save}>
         <div className="form-grid">
-          <label>
-            {t("date")}
+          <label>{t("date")}
             <input type="date" value={h.expense_date} onChange={e => setH({ ...h, expense_date: e.target.value })} required />
           </label>
-          {unitSelect}
-        </div>
-        {vendorSelect}
-
-        {!itemised ? (
-          <div className="form-grid">
-            <label>
-              {t("category")}
-              <select value={lines[0].category_id} onChange={e => setLine(0, { category_id: e.target.value })} required>
-                {catOptions}
+          <label>{t("unit")}
+            {newUnit !== null ? (
+              <span className="inline-new">
+                <input autoFocus placeholder={t("truckNumberPh")} value={newUnit} onChange={e => setNewUnit(e.target.value)} />
+                <button type="button" className="icon-action" onClick={() => setNewUnit(null)} aria-label={t("cancel")}><X size={14} /></button>
+              </span>
+            ) : (
+              <select value={h.unit_id} onChange={e => (e.target.value === "__new" ? setNewUnit("") : setH({ ...h, unit_id: e.target.value }))}>
+                <option value="">{t("none")}</option>
+                {(ref_.data?.units || []).map(u => <option key={u.id} value={u.id}>{u.unit_number}</option>)}
+                {can("unit.manage") && <option value="__new">{t("addNewUnit")}</option>}
               </select>
+            )}
+          </label>
+        </div>
+        <label>{t("vendor")}
+          {newVendor !== null ? (
+            <span className="inline-new">
+              <input autoFocus placeholder={t("shopNamePh")} value={newVendor} onChange={e => setNewVendor(e.target.value)} />
+              <button type="button" className="icon-action" onClick={() => setNewVendor(null)} aria-label={t("cancel")}><X size={14} /></button>
+            </span>
+          ) : (
+            <select value={h.vendor_id} onChange={e => (e.target.value === "__new" ? setNewVendor("") : setH({ ...h, vendor_id: e.target.value }))}>
+              <option value="">{t("none")}</option>
+              {(ref_.data?.vendors || []).filter(v => v.is_active || v.id === h.vendor_id).map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+              {can("vendor.manage") && <option value="__new">{t("addNewVendor")}</option>}
+            </select>
+          )}
+        </label>
+
+        {!multi ? (
+          <div className="form-grid">
+            <label>{t("category")}
+              <select value={lines[0].category_id} onChange={e => setLine(0, { category_id: e.target.value })} required>{catOptions}</select>
             </label>
-            <label>
-              {t("amountUsd")}
+            <label>{t("amountUsd")}
               <input inputMode="decimal" placeholder="0.00" value={lines[0].price} onChange={e => setLine(0, { price: e.target.value })} required />
             </label>
           </div>
         ) : (
           <div className="lines-editor">
+            <small className="hint">{t("multiLineNote")}</small>
             {lines.map((l, i) => (
               <div className="line-row" key={i}>
-                <select value={l.category_id} onChange={e => setLine(i, { category_id: e.target.value })}>{catOptions}</select>
+                <select value={l.category_id} onChange={e => setLine(i, { category_id: e.target.value })} aria-label={t("category")}>{catOptions}</select>
                 <input placeholder={t("description")} value={l.description} onChange={e => setLine(i, { description: e.target.value })} />
-                <input className="qty" inputMode="decimal" title={t("quantity")} value={l.quantity} onChange={e => setLine(i, { quantity: e.target.value })} />
-                <input className="price" inputMode="decimal" placeholder={t("unitPrice")} value={l.price} onChange={e => setLine(i, { price: e.target.value })} />
-                <select value={l.tax_rate_id} onChange={e => setLine(i, { tax_rate_id: e.target.value })}>
-                  <option value="">{t("noTax")}</option>
-                  {(ref_.data?.taxRates || []).map(r => <option key={r.id} value={r.id}>{r.name}</option>)}
-                </select>
-                {lines.length > 1 && (
-                  <button type="button" className="icon-action" onClick={() => setLines(ls => ls.filter((_, j) => j !== i))}>×</button>
-                )}
+                <input className="qty" inputMode="decimal" title={t("quantity")} aria-label={t("quantity")} value={l.quantity} onChange={e => setLine(i, { quantity: e.target.value })} />
+                <input className="price" inputMode="decimal" placeholder={t("unitPrice")} aria-label={t("unitPrice")} value={l.price} onChange={e => setLine(i, { price: e.target.value })} />
+                {lines.length > 1 && <button type="button" className="icon-action" onClick={() => setLines(ls => ls.filter((_, j) => j !== i))} aria-label={t("delete")}>×</button>}
               </div>
             ))}
-            <button type="button" className="add-line" onClick={() => setLines(ls => [...ls, blankLine(ls[ls.length - 1].category_id)])}>
-              <Plus size={13} /> {t("addLine")}
-            </button>
           </div>
         )}
-        <label className="check-label">
-          <input type="checkbox" checked={itemised} onChange={e => setItemised(e.target.checked)} /> {t("itemised")}
+
+        <label>{t("description")}
+          <textarea rows="2" placeholder={t("descriptionPh")} value={h.description} onChange={e => setH({ ...h, description: e.target.value })} required />
         </label>
 
-        <label>
-          {t("description")}
-          <textarea rows="3" value={h.description} onChange={e => setH({ ...h, description: e.target.value })} required />
-        </label>
+        {can("payment.record") && (
+          <label className="check-label paid-check">
+            <input type="checkbox" checked={paid} onChange={e => setPaid(e.target.checked)} /> {t("paidCheck")}
+            {partly && <small className="hint"> {t("partlyPaidNote")}</small>}
+          </label>
+        )}
 
-        <label>
-          {t("receipt")}
+        <label>{t("receipt")}
           <input type="file" accept="image/jpeg,image/png,image/heic,application/pdf" onChange={e => setFile(e.target.files?.[0] || null)} />
         </label>
+        {full.data?.attachments?.length > 0 && (
+          <ul className="plain-list receipts-list">
+            {full.data.attachments.map(a => (
+              <li key={a.id}><button type="button" className="text-link" onClick={() => openReceipt(a)}><Paperclip size={12} /> {a.file_name}</button> <small>{Math.round(a.byte_size / 1024)} KB</small></li>
+            ))}
+          </ul>
+        )}
 
-        {preview && <div className="preview-total">{t("total")}: <b>{money(preview, locale)}</b></div>}
-        <ErrorNote error={act.error} />
-
+        <ErrorNote error={act.error || full.error} />
         <div className="modal-actions">
           <button type="button" className="secondary" onClick={onClose}>{t("cancel")}</button>
-          <button className="secondary strong" disabled={act.busy}>{act.busy ? t("saving") : t("saveDraft")}</button>
-          {can("expense.submit") && (
-            <button type="button" className="primary" disabled={act.busy} onClick={() => save(true)}>
-              {t("submitApproval")}
-            </button>
-          )}
+          <button className="primary" disabled={act.busy}>{act.busy ? t("saving") : t("save")}</button>
         </div>
       </form>
     </Modal>
@@ -417,269 +476,6 @@ export async function uploadReceipt(ctx, expenseId, file) {
   const digest = await crypto.subtle.digest("SHA-256", buf);
   const sha = [...new Uint8Array(digest)].map(b => b.toString(16).padStart(2, "0")).join("");
   await rpc("add_attachment", {
-    p_expense: expenseId,
-    p_storage_key: path,
-    p_file_name: file.name,
-    p_content_type: file.type,
-    p_byte_size: file.size,
-    p_sha256: sha
+    p_expense: expenseId, p_storage_key: path, p_file_name: file.name, p_content_type: file.type, p_byte_size: file.size, p_sha256: sha
   });
-}
-
-// ------------------------------------------------------------------ detail
-
-export function ExpenseDetail({ id, ctx, can, onClose, onChanged, onEdit }) {
-  const { t, locale } = useI18n();
-  const [prompt, setPrompt] = useState(null); // 'reject' | 'void'
-  const [reason, setReason] = useState("");
-  const [pay, setPay] = useState(false);
-  const act = useAction();
-
-  const d = useLoad(async () => {
-    const [e] = await rows(db("expense").select("*").eq("id", id));
-    if (!e) throw new Error("Expense not found");
-    const [lines, attachments, events, allocations, unit, vendor, cats] = await Promise.all([
-      rows(db("expense_line").select("*").eq("expense_id", id).order("line_no")),
-      rows(db("attachment").select("*").eq("expense_id", id).order("uploaded_at")),
-      rows(db("domain_event").select("seq,event_type,payload,actor_id,occurred_at").eq("stream_id", id).order("seq")),
-      rows(db("payment_allocation").select("amount_minor, payment(id,method,reference,paid_on,voided_at)").eq("expense_id", id)),
-      e.unit_id ? rows(db("unit").select("unit_number").eq("id", e.unit_id)) : [],
-      e.vendor_id ? rows(db("vendor").select("name").eq("id", e.vendor_id)) : [],
-      rows(db("expense_category").select("id,name_en,name_ar"))
-    ]);
-    let postings = [];
-    if (can("report.read")) {
-      postings = await rows(
-        db("journal_line").select("debit_minor,credit_minor, account(code,name_en), entry:journal_entry(posting_date,memo)").eq("expense_id", id)
-      );
-    }
-    return { e, lines, attachments, events, allocations, unit: unit[0], vendor: vendor[0], cats, postings };
-  }, [id]);
-
-  async function command(name, args) {
-    const ok = await act.run(() => rpc(name, args));
-    if (ok !== undefined) {
-      setPrompt(null);
-      setReason("");
-      d.reload();
-      onChanged();
-    }
-  }
-
-  async function openReceipt(a) {
-    const { data, error } = await supabase.storage.from("receipts").createSignedUrl(a.storage_key, 300);
-    if (error) return act.setError(error.message);
-    window.open(data.signedUrl, "_blank", "noopener");
-  }
-
-  const e = d.data?.e;
-  const catName = cid => {
-    const c = d.data?.cats.find(x => x.id === cid);
-    return c ? (locale === "ar" ? c.name_ar : c.name_en) : "";
-  };
-  const mine = e && e.created_by === ctx.user_id;
-
-  return (
-    <Modal title={e ? `${e.number}` : "…"} sub={e?.description} onClose={onClose} wide>
-      <ErrorNote error={d.error || act.error} />
-      {e && (
-        <>
-          <div className="detail-head">
-            <div><small>{t("status")}</small><span><Status value={e.status} /></span></div>
-            <div><small>{t("date")}</small><b>{e.expense_date}</b></div>
-            <div><small>{t("unit")}</small><b>{d.data.unit?.unit_number || "—"}</b></div>
-            <div><small>{t("vendor")}</small><b>{d.data.vendor?.name || "—"}</b></div>
-            <div><small>{t("total")}</small><b>{money(e.total_minor, locale)}</b></div>
-            <div><small>{t("paid")}</small><b>{money(e.paid_minor, locale)}</b></div>
-          </div>
-          {e.rejection_reason && e.status === "rejected" && <div className="notice">{t("reject")}: {e.rejection_reason}</div>}
-          {e.void_reason && <div className="notice">{t("void")}: {e.void_reason}</div>}
-
-          <div className="detail-actions">
-            {["draft", "rejected"].includes(e.status) && can("expense.create") && (mine || can("expense.read_all")) && (
-              <button className="secondary strong" onClick={() => onEdit({ ...e, lines: d.data.lines })}>{t("edit")}</button>
-            )}
-            {e.status === "draft" && can("expense.submit") && (
-              <button className="primary" disabled={act.busy} onClick={() => command("submit_expense", { p_id: e.id })}>{t("submit")}</button>
-            )}
-            {e.status === "submitted" && can("expense.approve") && (
-              <>
-                <button className="primary" disabled={act.busy} onClick={() => command("approve_expense", { p_id: e.id })}>{t("approve")}</button>
-                <button className="secondary strong" onClick={() => setPrompt("reject")}>{t("reject")}</button>
-              </>
-            )}
-            {["approved", "partially_paid"].includes(e.status) && can("payment.record") && (
-              <button className="primary" onClick={() => setPay(true)}>{t("recordPayment")}</button>
-            )}
-            {e.status !== "voided" && Number(e.paid_minor) === 0 && can("expense.void") && (
-              <button className="secondary danger" onClick={() => setPrompt("void")}>{t("void")}</button>
-            )}
-            {can("expense.create") && e.status !== "voided" && (
-              <label className="secondary upload">
-                <Paperclip size={13} /> {t("uploadReceipt")}
-                <input
-                  type="file"
-                  hidden
-                  accept="image/jpeg,image/png,image/heic,application/pdf"
-                  onChange={async ev => {
-                    const f = ev.target.files?.[0];
-                    if (f && (await act.run(() => uploadReceipt(ctx, e.id, f))) !== undefined) d.reload();
-                  }}
-                />
-              </label>
-            )}
-          </div>
-
-          {prompt && (
-            <form className="reason-box" onSubmit={ev => { ev.preventDefault(); command(prompt === "reject" ? "reject_expense" : "void_expense", { p_id: e.id, p_reason: reason }); }}>
-              <label>
-                {t("reason")}
-                <input autoFocus value={reason} onChange={ev => setReason(ev.target.value)} required minLength={3} />
-              </label>
-              <button className={prompt === "void" ? "primary danger" : "primary"} disabled={act.busy}>{t(prompt)}</button>
-              <button type="button" className="secondary" onClick={() => setPrompt(null)}>{t("cancel")}</button>
-            </form>
-          )}
-
-          <h3>{t("lines")}</h3>
-          <table className="compact-table">
-            <thead><tr><th>#</th><th>{t("category")}</th><th>{t("description")}</th><th className="num">{t("quantity")}</th><th className="num">{t("unitPrice")}</th><th className="num">{t("tax")}</th><th className="num">{t("total")}</th></tr></thead>
-            <tbody>
-              {d.data.lines.map(l => (
-                <tr key={l.id}>
-                  <td>{l.line_no}</td><td>{catName(l.category_id)}</td><td>{l.description || ""}</td>
-                  <td className="num">{Number(l.quantity)}</td><td className="num">{money(l.unit_price_minor, locale)}</td>
-                  <td className="num">{money(l.tax_minor, locale)}</td><td className="num"><b>{money(l.total_minor, locale)}</b></td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-
-          {d.data.attachments.length > 0 && (
-            <>
-              <h3>{t("receipts")}</h3>
-              <ul className="plain-list">
-                {d.data.attachments.map(a => (
-                  <li key={a.id}><button className="text-link" onClick={() => openReceipt(a)}><Paperclip size={12} /> {a.file_name}</button> <small>{Math.round(a.byte_size / 1024)} KB</small></li>
-                ))}
-              </ul>
-            </>
-          )}
-
-          {d.data.allocations.length > 0 && (
-            <>
-              <h3>{t("paymentsHdr")}</h3>
-              <ul className="plain-list">
-                {d.data.allocations.map((a, i) => (
-                  <li key={i}>
-                    {a.payment.paid_on} · {t(`m_${a.payment.method}`)} {a.payment.reference || ""} · <b>{money(a.amount_minor, locale)}</b>
-                    {a.payment.voided_at && <span className="status st-voided">{t("st_voided")}</span>}
-                    {!a.payment.voided_at && can("payment.void") && <VoidPayment id={a.payment.id} onDone={() => { d.reload(); onChanged(); }} />}
-                  </li>
-                ))}
-              </ul>
-            </>
-          )}
-
-          <h3>{t("history")}</h3>
-          <ol className="timeline">
-            {d.data.events.map(ev => (
-              <li key={ev.seq}>
-                <b>{ev.event_type.replace(/([a-z])([A-Z])/g, "$1 $2")}</b>
-                <small>{new Date(ev.occurred_at).toLocaleString(locale === "ar" ? "ar" : "en-US")}</small>
-                {ev.payload?.reason && <small> — {ev.payload.reason}</small>}
-                {ev.payload?.self_approved && <small> (self-approved)</small>}
-              </li>
-            ))}
-          </ol>
-
-          {d.data.postings.length > 0 && (
-            <>
-              <h3>{t("ledger")}</h3>
-              <table className="compact-table">
-                <tbody>
-                  {d.data.postings.map((p, i) => (
-                    <tr key={i}>
-                      <td>{p.entry.posting_date}</td><td>{p.account.code} {p.account.name_en}</td>
-                      <td className="num">{Number(p.debit_minor) ? money(p.debit_minor, locale) : ""}</td>
-                      <td className="num">{Number(p.credit_minor) ? money(p.credit_minor, locale) : ""}</td>
-                      <td><small>{p.entry.memo}</small></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </>
-          )}
-        </>
-      )}
-      {pay && e && (
-        <QuickPayment
-          expense={e}
-          onClose={() => setPay(false)}
-          onDone={() => { setPay(false); d.reload(); onChanged(); }}
-        />
-      )}
-    </Modal>
-  );
-}
-
-function VoidPayment({ id, onDone }) {
-  const { t } = useI18n();
-  const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState("");
-  const act = useAction();
-  if (!open) return <button className="text-link danger" onClick={() => setOpen(true)}>{t("voidPayment")}</button>;
-  return (
-    <form className="inline-form" onSubmit={async e => { e.preventDefault(); if ((await act.run(() => rpc("void_payment", { p_id: id, p_reason: reason }))) !== undefined) onDone(); }}>
-      <input autoFocus placeholder={t("reason")} value={reason} onChange={e => setReason(e.target.value)} minLength={3} required />
-      <button className="primary danger" disabled={act.busy}>{t("void")}</button>
-      <ErrorNote error={act.error} />
-    </form>
-  );
-}
-
-function QuickPayment({ expense, onClose, onDone }) {
-  const { t, locale } = useI18n();
-  const open = (BigInt(expense.total_minor) - BigInt(expense.paid_minor)).toString();
-  const [f, setF] = useState({ method: "check", reference: "", paid_on: today(), amount: centsToInput(open) });
-  const act = useAction();
-  async function save(ev) {
-    ev.preventDefault();
-    await act.run(async () => {
-      const cents = toCents(f.amount);
-      if (!cents || cents === "0") throw new Error(t("amount"));
-      await rpc("record_payment", {
-        p: {
-          method: f.method,
-          reference: f.reference || null,
-          paid_on: f.paid_on,
-          vendor_id: expense.vendor_id || null,
-          idempotency_key: newKey(),
-          allocations: [{ expense_id: expense.id, amount_minor: cents }]
-        }
-      });
-      onDone();
-    });
-  }
-  return (
-    <Modal title={`${t("recordPayment")} · ${expense.number}`} sub={`${t("open")}: ${money(open, locale)}`} onClose={onClose}>
-      <form onSubmit={save}>
-        <div className="form-grid">
-          <label>{t("method")}
-            <select value={f.method} onChange={e => setF({ ...f, method: e.target.value })}>
-              {["cash", "check", "ach", "card"].map(m => <option key={m} value={m}>{t(`m_${m}`)}</option>)}
-            </select>
-          </label>
-          <label>{t("paidOn")}<input type="date" value={f.paid_on} onChange={e => setF({ ...f, paid_on: e.target.value })} required /></label>
-        </div>
-        <label>{t("reference")}<input value={f.reference} onChange={e => setF({ ...f, reference: e.target.value })} /></label>
-        <label>{t("amountUsd")}<input inputMode="decimal" value={f.amount} onChange={e => setF({ ...f, amount: e.target.value })} required /></label>
-        <ErrorNote error={act.error} />
-        <div className="modal-actions">
-          <button type="button" className="secondary" onClick={onClose}>{t("cancel")}</button>
-          <button className="primary" disabled={act.busy}>{t("savePayment")}</button>
-        </div>
-      </form>
-    </Modal>
-  );
 }

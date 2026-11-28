@@ -1,13 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  Banknote, BarChart3, CheckSquare, CreditCard, History, Languages, LayoutDashboard, LogOut, Menu, MonitorSmartphone,
-  ReceiptText, Settings as SettingsIcon, Truck, X
-} from "lucide-react";
+import { Banknote, Languages, LogOut, Menu, ReceiptText, Truck, Users as UsersIcon, Wrench, X } from "lucide-react";
 import { clientError, configError, rpc, supabase } from "./lib.js";
 import { I18n, makeT } from "./i18n.js";
 import { Login, Mfa } from "./Auth.jsx";
 import { Expenses } from "./Expenses.jsx";
-import { Approvals, Audit, Dashboard, Fleet, Payments, Reports, Sessions, Settings } from "./Screens.jsx";
+import { TrucksShops, Users } from "./Screens.jsx";
 
 function SetupScreen({ title, children }) {
   return (
@@ -46,9 +43,7 @@ export default function App() {
   const [phase, setPhase] = useState("loading"); // loading | login | mfa | context | ready | denied
   const [ctx, setCtx] = useState(null);
   const [error, setError] = useState("");
-  const [page, setPage] = useState("dashboard");
-  const [openExpense, setOpenExpense] = useState(null);
-  const [sessions, setSessions] = useState(false);
+  const [page, setPage] = useState("expenses");
   const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
@@ -109,7 +104,7 @@ export default function App() {
   async function signOut() {
     await supabase.auth.signOut();
     setCtx(null);
-    setPage("dashboard");
+    setPage("expenses");
   }
 
   function switchLocale() {
@@ -150,20 +145,11 @@ export default function App() {
   const perms = new Set(ctx.permissions || []);
   const can = p => perms.has(p);
   const nav = [
-    ["dashboard", t("dashboard"), LayoutDashboard, can("report.read") || can("expense.read_all")],
     ["expenses", t("expenses"), ReceiptText, can("expense.read_all") || can("expense.read_own")],
-    ["approvals", t("approvals"), CheckSquare, can("expense.approve")],
-    ["payments", t("payments"), CreditCard, can("payment.record")],
-    ["fleet", t("fleet"), Truck, can("unit.manage") || can("vendor.manage") || can("report.read") || can("expense.read_all")],
-    ["reports", t("reports"), BarChart3, can("report.read")],
-    ["settings", t("settings"), SettingsIcon, can("settings.manage") || can("category.manage") || can("period.close") || can("user.manage")],
-    ["audit", t("audit"), History, can("audit.read")]
+    ["trucks", t("trucksShops"), Wrench, can("unit.manage") || can("vendor.manage") || can("expense.read_all")],
+    ["users", t("usersTab"), UsersIcon, can("user.manage")]
   ].filter(n => n[3]);
   const current = nav.some(n => n[0] === page) ? page : nav[0]?.[0];
-  const openExpenseDetail = id => {
-    setOpenExpense(id);
-    setPage("expenses");
-  };
 
   const email = session?.user?.email || "";
   const go = key => {
@@ -212,25 +198,18 @@ export default function App() {
           {can("fleet.read") && <a className="side-action" href="/drivers/"><Truck /> {t("driversFleet")}</a>}
           {can("payroll.read") && <a className="side-action" href="/payroll/"><Banknote /> {t("driverPayments")}</a>}
           <button className="side-action" onClick={switchLocale}><Languages /> {t("language")}</button>
-          <button className="side-action" onClick={() => { setSessions(true); setMenuOpen(false); }}><MonitorSmartphone /> {t("sessions")}</button>
           <button className="side-action" onClick={signOut}><LogOut /> {t("signOut")}</button>
         </div>
       </aside>
 
       <main className="main">
         <div className="content">
-          {current === "dashboard" && <Dashboard onOpen={go} />}
-          {current === "expenses" && <Expenses ctx={ctx} can={can} openExpenseId={openExpense} onOpenHandled={() => setOpenExpense(null)} />}
-          {current === "approvals" && <Approvals onOpenExpense={openExpenseDetail} />}
-          {current === "payments" && <Payments />}
-          {current === "fleet" && <Fleet can={can} />}
-          {current === "reports" && <Reports />}
-          {current === "settings" && <Settings ctx={ctx} can={can} onContextChanged={loadContext} />}
-          {current === "audit" && <Audit />}
+          {current === "expenses" && <Expenses ctx={ctx} can={can} />}
+          {current === "trucks" && <TrucksShops can={can} />}
+          {current === "users" && <Users />}
           <footer>{t("company")} · {t("tagline")}</footer>
         </div>
       </main>
-      {sessions && <Sessions onClose={() => setSessions(false)} />}
     </div>
   );
 }
