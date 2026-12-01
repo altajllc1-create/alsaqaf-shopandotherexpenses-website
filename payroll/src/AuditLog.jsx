@@ -1,17 +1,22 @@
 import React, { useEffect, useState } from "react";
-import { COLUMNS, pay, run } from "./lib.js";
+import { COLUMNS, payRpc } from "./lib.js";
 import { ErrorNote, PageHeader } from "./ui.jsx";
 import { LEVELS, PERMISSIONS } from "./Users.jsx";
 
 const PAGE = 100;
 const FILTERS = [["", "Everything"], ["payments", "Payments and weeks"], ["companies", "Companies, drivers and settings"], ["user", "Users and logins"]];
-const ENTITIES = { payments: ["line", "company_receipt", "week"], companies: ["company", "driver", "settings"], user: ["user"] };
-const ENTITY = { line: "payment", company_receipt: "pay received", week: "week", company: "company", driver: "driver", settings: "settings" };
-const VERB = { insert: "Added", update: "Edited", delete: "Deleted" };
-const ACTIONS = {
-  login: "Signed in", user_added: "Added user", user_changed: "Changed user", user_enabled: "Enabled user", user_disabled: "Disabled user",
-  user_removed: "Removed user", authenticator_reset: "Reset authenticator", link_sent: "Created setup link", password_set: "Used setup link"
+const STREAMS = { payments: ["payroll_line", "payroll_company_receipt", "payroll_week"], companies: ["payroll_company", "payroll_driver", "payroll_settings"], user: ["payroll_user"] };
+const ENTITY = { Line: "payment", Receipt: "pay received", Week: "week", Company: "company", Driver: "driver", Settings: "settings" };
+const EVENTS = {
+  PayrollSignedIn: "Signed in", PayrollUserAdded: "Added user", PayrollUserChanged: "Changed user", PayrollUserEnabled: "Enabled user",
+  PayrollUserDisabled: "Disabled user", PayrollUserRemoved: "Removed user", PayrollAuthenticatorReset: "Reset authenticator",
+  PayrollSetupLinkCreated: "Created setup link", PayrollSetupLinkUsed: "Setup link used"
 };
+function describe(type) {
+  if (EVENTS[type]) return EVENTS[type];
+  const m = type.match(/^Payroll(Line|Receipt|Week|Company|Driver|Settings)(Added|Edited|Deleted)$/);
+  return m ? `${m[2]} ${ENTITY[m[1]]}` : type;
+}
 const FIELDS = {
   ...Object.fromEntries(COLUMNS.map(c => [c.key, c.label])),
   pct: "Percentage", default_pct: "Percentage", amount: "Pay received", received_date: "Date received", name: "Name", active: "Active", sort: "Order",
@@ -35,10 +40,7 @@ export function AuditLog() {
   const [state, setState] = useState({ rows: [], more: false, loading: true, error: "" });
 
   async function load(before, f) {
-    let q = pay("audit_log").select("*").order("id", { ascending: false }).limit(PAGE);
-    if (ENTITIES[f]) q = q.in("entity", ENTITIES[f]);
-    if (before) q = q.lt("id", before);
-    return run(q);
+    return payRpc("audit_events", { p_before: before, p_streams: STREAMS[f] || null, p_limit: PAGE });
   }
   useEffect(() => {
     let live = true;
@@ -51,7 +53,7 @@ export function AuditLog() {
   async function more() {
     setState(s => ({ ...s, loading: true }));
     try {
-      const rows = await load(state.rows[state.rows.length - 1].id, filter);
+      const rows = await load(state.rows[state.rows.length - 1].seq, filter);
       setState(s => ({ ...s, rows: [...s.rows, ...rows], more: rows.length === PAGE, loading: false }));
     } catch (e) {
       setState(s => ({ ...s, loading: false, error: e.message }));
@@ -74,14 +76,14 @@ export function AuditLog() {
             <tbody>
               {!state.rows.length && <tr><td colSpan={4} className="empty">{state.loading ? "Loading…" : "Nothing recorded yet."}</td></tr>}
               {state.rows.map(r => (
-                <tr key={r.id}>
+                <tr key={r.seq}>
                   <td>{new Date(r.at).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}</td>
                   <td><b>{r.actor_name}</b></td>
-                  <td className="wrap">{ACTIONS[r.action] || `${VERB[r.action] || r.action} ${ENTITY[r.entity] || r.entity}`}
-                    {r.label && !(r.action === "login") && r.label !== "Settings" && <small className="sub">{r.label}</small>}</td>
+                  <td className="wrap">{describe(r.event_type)}
+                    {r.label && r.event_type !== "PayrollSignedIn" && r.label !== "Settings" && <small className="sub">{r.label}</small>}</td>
                   <td className="wrap">
                     {Object.entries(r.changes || {}).filter(([k]) => !HIDE.has(k)).map(([k, [a, b]]) => (
-                      <div key={k}><span className="muted">{FIELDS[k] || k}:</span> {r.action === "delete" ? show(k, a) : r.action === "insert" || a === null ? show(k, b) : <>{show(k, a)} → {show(k, b)}</>}</div>
+                      <div key={k}><span className="muted">{FIELDS[k] || k}:</span> {r.event_type.endsWith("Deleted") ? show(k, a) : r.event_type.endsWith("Added") ? show(k, b) : <>{show(k, a)} → {show(k, b)}</>}</div>
                     ))}
                   </td>
                 </tr>

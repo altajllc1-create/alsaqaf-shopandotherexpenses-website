@@ -185,11 +185,17 @@ describe.skipIf(!URL_)("payroll users (end to end)", () => {
     expect((await rpc("save_formulas", { p_formulas: {}, p_scope: "all" }, t)).status).toBe(403);
     expect((await rpc("list_users", {}, t)).status).toBe(403);
     expect((await users("remove", { user_id: viewer.id }, t)).status).toBe(403);
-    expect((await rows("audit_log?select=id", t)).body).toEqual([]);
+    expect((await rpc("audit_events", {}, t)).status).toBe(403);
+    expect((await rows("domain_event?select=seq&stream_type=like.payroll*", t, "app")).body).toEqual([]);
+    for (const x of ["vendor", "account", "expense_category"]) expect((await rows(`${x}?select=id`, t, "app")).body).toEqual([]);
+    expect((await rows("account?select=id", owner, "app")).body.length).toBeGreaterThan(0);
     expect((await rpc("open_week", { p_start: iso(5) }, t)).status).toBe(200);
     expect((await rpc("open_week", { p_start: iso(-80) }, t)).status).toBe(403);
     expect((await rows("expense?select=id", t, "app")).body).toEqual([]);
-    expect((await call("/rest/v1/rpc/user_remove", { body: { p_actor: ownerId, p_user: viewer.id }, token: t, schema: "pay" })).status).toBeGreaterThanOrEqual(401);
+    expect((await call("/rest/v1/rpc/user_remove", { body: { p_user: viewer.id }, token: t, schema: "pay" })).status).toBe(403);
+    // an administrator can't pull an existing login in, and the link functions aren't reachable by clients
+    expect((await rpc("user_register", { p_user: ownerId, p_username: "e2e.grab", p_name: "X", p_email: "", p_level: "viewer", p_permissions: null, p_invite_hash: "a".repeat(64), p_expires: new Date().toISOString() }, admin.s.token)).status).toBe(400);
+    for (const a of [t, admin.s.token, ANON]) expect((await rpc("invite_finish", { p_user: viewer.id }, a)).status).toBeGreaterThanOrEqual(401);
     expect((await rows("user_account?select=user_id", t)).status).toBeGreaterThanOrEqual(401);
   }, 30000);
 
@@ -301,11 +307,14 @@ describe.skipIf(!URL_)("payroll users (end to end)", () => {
     expect((await rpc("list_users", {}, owner)).body.some((u: any) => u.user_id === manager.id)).toBe(false);
     expect((await rows(`line?id=eq.${line}&select=fuel,load_pay`, owner)).body[0]).toEqual({ fuel: 120.5, load_pay: 1000 });
 
-    const log = (await rows(`audit_log?actor_id=eq.${manager.id}&entity=eq.line&select=*`, owner)).body;
-    expect(log[0]).toMatchObject({ actor_name: "Test e2e.manager (e2e.manager)", action: "update" });
-    expect(JSON.stringify(log)).toContain("120.5");
-    const acts = (await rows(`audit_log?entity_id=eq.${manager.id}&select=action`, owner)).body.map((x: any) => x.action);
-    expect(acts).toEqual(expect.arrayContaining(["user_added", "login", "user_changed", "authenticator_reset", "password_set", "user_removed"]));
+    const log = ((await rpc("audit_events", { p_limit: 200 }, owner)).body as any[]);
+    const edits = log.filter(x => x.actor_id === manager.id && x.event_type === "PayrollLineEdited");
+    expect(edits[0]).toMatchObject({ actor_name: "Test e2e.manager (e2e.manager)" });
+    expect(JSON.stringify(edits)).toContain("120.5");
+    const acts = log.filter(x => x.stream_id === manager.id).map(x => x.event_type);
+    expect(acts).toEqual(expect.arrayContaining(["PayrollUserAdded", "PayrollSignedIn", "PayrollUserChanged", "PayrollAuthenticatorReset", "PayrollSetupLinkUsed", "PayrollUserRemoved"]));
+    expect(log.find(x => x.stream_id === manager.id && x.event_type === "PayrollUserAdded").actor_id).toBe(ownerId);
+    expect(log.find(x => x.stream_id === manager.id && x.event_type === "PayrollUserRemoved").actor_id).toBe(admin.id);
 
     const again = await users("create", { username: "e2e.manager", name: "New person", email: SHARED, level: "manager" }, admin.s.token);
     expect(again.status).toBe(200);
@@ -316,11 +325,11 @@ describe.skipIf(!URL_)("payroll users (end to end)", () => {
   it("records deletions, and nobody can rewrite the log", async () => {
     const w = (await rpc("open_week", { p_start: iso(40) }, owner)).body;
     await call(`/rest/v1/week?id=eq.${w}`, { method: "DELETE", token: owner, schema: "pay" });
-    const del = (await rows(`audit_log?entity_id=eq.${w}&select=action,actor_id`, owner)).body;
-    expect(del).toEqual(expect.arrayContaining([{ action: "insert", actor_id: ownerId }, { action: "delete", actor_id: ownerId }]));
-    expect((await call("/rest/v1/audit_log?id=gt.0", { method: "DELETE", token: owner, schema: "pay" })).status).toBeGreaterThanOrEqual(400);
-    expect((await patch("audit_log?id=gt.0", { actor_name: "X" }, owner)).status).toBeGreaterThanOrEqual(400);
-    await expect(db.query("DELETE FROM pay.audit_log")).rejects.toThrow(/append-only/);
+    const del = (await rows(`domain_event?stream_id=eq.${w}&select=event_type,actor_id`, owner, "app")).body;
+    expect(del).toEqual(expect.arrayContaining([{ event_type: "PayrollWeekAdded", actor_id: ownerId }, { event_type: "PayrollWeekDeleted", actor_id: ownerId }]));
+    expect((await call("/rest/v1/domain_event?seq=gt.0", { method: "DELETE", token: owner, schema: "app" })).status).toBeGreaterThanOrEqual(400);
+    await expect(db.query("DELETE FROM app.domain_event")).rejects.toThrow(/append-only/);
+    expect((await rpc("audit_chain_status", {}, owner, "api")).body).toMatchObject({ ok: true });
     for (const u of [admin, viewer]) expect((await users("remove", { user_id: u.id }, owner)).status).toBe(200);
   }, 30000);
 });

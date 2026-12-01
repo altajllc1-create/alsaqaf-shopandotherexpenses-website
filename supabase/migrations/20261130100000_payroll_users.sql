@@ -5,7 +5,7 @@
 -- email is only contact information on the profile. Passwords and authenticator secrets stay inside
 -- Supabase Auth; nothing here stores or returns them.
 --
--- Payment amounts, formulas, companies, drivers and weeks are not changed by this migration.
+-- Payment amounts, formulas, companies, drivers and weeks are not changed by this migration. See ADR 0018.
 
 -- ---------------------------------------------------------------- permissions
 -- payroll.manage is split so each ability can be given separately. It stays in the catalogue (existing
@@ -125,31 +125,8 @@ begin
 end $$;
 revoke all on function app.revoke_access(uuid) from public, anon, authenticated;
 
--- ---------------------------------------------------------------- audit log (append-only)
-create table pay.audit_log (
-  id bigint generated always as identity primary key,
-  tenant_id uuid not null references app.tenant,
-  at timestamptz not null default clock_timestamp(),
-  actor_id uuid,
-  actor_name text not null,
-  action text not null,
-  entity text not null,
-  entity_id uuid,
-  label text,
-  changes jsonb not null default '{}'::jsonb  -- { field: [before, after] }
-);
-create index audit_log_tenant_idx on pay.audit_log (tenant_id, id desc);
-alter table pay.audit_log enable row level security;
-alter table pay.audit_log force row level security;
-create policy audit_log_read on pay.audit_log for select to authenticated
-  using (tenant_id = (select app.current_tenant_id()) and (select app.has_permission('payroll.audit')));
-revoke all on pay.audit_log from public, anon, authenticated;
-grant select on pay.audit_log to authenticated;
-create trigger audit_log_immutable before update or delete on pay.audit_log
-  for each row execute function app.forbid_change();
-create trigger audit_log_no_truncate before truncate on pay.audit_log
-  for each statement execute function app.forbid_change();
-
+-- ---------------------------------------------------------------- audit trail (ADRs 0004, 0008)
+-- Every payroll change is an event in the hash-chained app.domain_event.
 create function pay.person_name(p_user uuid) returns text
 language sql stable security definer
 set search_path = ''
@@ -159,15 +136,20 @@ as $$
     (select u.email::text from auth.users u where u.id = p_user), 'Unknown user') end
 $$;
 
-create function pay.audit(p_tenant uuid, p_actor uuid, p_action text, p_entity text, p_id uuid, p_label text, p_changes jsonb default '{}')
+create function pay.audit(p_tenant uuid, p_stream text, p_id uuid, p_event text, p_label text, p_changes jsonb default '{}',
+                          p_before jsonb default null, p_after jsonb default null, p_blank boolean default false)
 returns void
-language sql security definer
+language plpgsql security definer
 set search_path = ''
 as $$
-  insert into pay.audit_log (tenant_id, actor_id, actor_name, action, entity, entity_id, label, changes)
-  values (p_tenant, p_actor, pay.person_name(p_actor), p_action, p_entity, p_id, p_label, coalesce(p_changes, '{}'::jsonb))
-$$;
-revoke all on function pay.person_name(uuid), pay.audit(uuid, uuid, text, text, uuid, text, jsonb) from public, anon, authenticated;
+begin
+  -- The names are copied into the event so it stays readable after someone is removed.
+  perform app.append_event(p_tenant, p_stream, p_id, p_event,
+    jsonb_build_object('actor_name', pay.person_name(app.current_user_id()), 'label', p_label, 'changes', coalesce(p_changes, '{}'::jsonb))
+      || case when p_blank then '{"blank": true}'::jsonb else '{}'::jsonb end,
+    p_before, p_after);
+end $$;
+revoke all on function pay.person_name(uuid), pay.audit(uuid, text, uuid, text, text, jsonb, jsonb, jsonb, boolean) from public, anon, authenticated;
 
 create function pay.audit_row() returns trigger
 language plpgsql security definer
@@ -178,13 +160,13 @@ declare
   n jsonb := case when tg_op = 'DELETE' then '{}'::jsonb else to_jsonb(new) end;
   r jsonb := case when tg_op = 'DELETE' then to_jsonb(old) else to_jsonb(new) end;
   skip text[] := array['id', 'tenant_id', 'created_at', 'created_by', 'updated_at', 'updated_by', 'week_end'];
-  diff jsonb; lbl text; wk text;
+  diff jsonb; lbl text; wk text; blank boolean := false;
 begin
-  -- Blank rows are created in bulk when a week opens; the week itself is logged instead.
+  -- Opening a week creates many blank rows. They are events too, marked so the Audit Log screen can skip them.
   if tg_op = 'INSERT' and tg_table_name = 'line' then
-    if pay.line_is_empty(jsonb_populate_record(null::pay.line, n)) then return null; end if;
+    blank := pay.line_is_empty(jsonb_populate_record(null::pay.line, n));
   elsif tg_op = 'INSERT' and tg_table_name = 'company_receipt' then
-    if pay.receipt_is_empty(jsonb_populate_record(null::pay.company_receipt, n)) then return null; end if;
+    blank := pay.receipt_is_empty(jsonb_populate_record(null::pay.company_receipt, n));
   end if;
 
   select jsonb_object_agg(k, jsonb_build_array(o -> k, n -> k)) into diff
@@ -204,8 +186,10 @@ begin
     else r ->> 'name' end;
   if wk is not null then lbl := lbl || ' · week of ' || wk; end if;
 
-  perform pay.audit((r ->> 'tenant_id')::uuid, app.current_user_id(), lower(tg_op), tg_table_name,
-                    (r ->> 'id')::uuid, lbl, diff);
+  perform pay.audit((r ->> 'tenant_id')::uuid, 'payroll_' || tg_table_name, coalesce(r ->> 'id', r ->> 'tenant_id')::uuid,
+    'Payroll' || case tg_table_name when 'line' then 'Line' when 'company_receipt' then 'Receipt' else initcap(tg_table_name) end
+              || case tg_op when 'INSERT' then 'Added' when 'UPDATE' then 'Edited' else 'Deleted' end,
+    lbl, diff, nullif(o, '{}'::jsonb), nullif(n, '{}'::jsonb), blank);
   return null;
 end $$;
 revoke all on function pay.audit_row() from public, anon, authenticated;
@@ -469,8 +453,9 @@ begin
 end $$;
 
 -- ---------------------------------------------------------------- user management
--- The payroll-users Edge Function calls these with the service role after the caller's own session has
--- passed pay.require_user_admin(). p_actor is that caller; the rules are checked again here.
+-- Commands act as the signed-in caller (from the token) and check permissions here; they never take an actor
+-- or company id (ADR 0005). They are owned by postgres, like api.assign_role, because they read auth.*.
+-- The payroll-users Edge Function forwards the caller's own token and adds only the Auth admin steps.
 
 create function pay.permissions_of(p_tenant uuid, p_user uuid) returns text[]
 language sql stable security definer
@@ -484,27 +469,13 @@ as $$
 $$;
 
 -- Returns the signed-in administrator's id, or raises. Called with the caller's own token.
-create function pay.require_user_admin() returns uuid
+create function pay.actor_tenant() returns uuid
 language plpgsql stable security definer
 set search_path = ''
 as $$
 begin
-  perform pay.need('payroll.users');  -- null without an authenticator-verified, active session
-  return app.current_user_id();
-end $$;
-
-create function pay.actor_tenant(p_actor uuid) returns uuid
-language plpgsql stable security definer
-set search_path = ''
-as $$
-declare t uuid;
-begin
-  select m.tenant_id into t from app.membership m
-   where m.user_id = p_actor and m.status = 'active'
-     and 'payroll.users' = any (pay.permissions_of(m.tenant_id, p_actor))
-   order by m.created_at limit 1;
-  if t is null then raise exception 'missing permission payroll.users' using errcode = '42501'; end if;
-  return t;
+  perform pay.need('payroll.users');
+  return app.current_tenant_id();
 end $$;
 
 -- Nobody can manage themselves, or someone who can do more than they can.
@@ -516,12 +487,12 @@ as $$
      and pay.permissions_of(p_tenant, p_user) <@ pay.permissions_of(p_tenant, p_actor)
 $$;
 
--- The target's account row (created for people who sign in with their own email), locked, if p_actor may manage them.
-create function pay.managed_account(p_actor uuid, p_user uuid) returns pay.user_account
+-- The target's account row (created for people who sign in with their own email), locked, if the caller may manage them.
+create function pay.managed_account(p_user uuid) returns pay.user_account
 language plpgsql security definer
 set search_path = ''
 as $$
-declare t uuid := pay.actor_tenant(p_actor); a pay.user_account;
+declare t uuid := pay.actor_tenant(); me uuid := app.current_user_id(); a pay.user_account;
 begin
   insert into pay.user_account (user_id, tenant_id, display_name, contact_email, level, status)
   select m.user_id, t, coalesce(nullif(btrim(p.display_name), ''), u.email, 'User'), u.email, 'member',
@@ -532,19 +503,19 @@ begin
   on conflict do nothing;
   select * into a from pay.user_account where user_id = p_user and tenant_id = t and status <> 'removed' for update;
   if a.user_id is null then raise exception 'That user was not found.' using errcode = 'P0002'; end if;
-  if p_actor = p_user then raise exception 'You can''t change your own access. Ask another administrator.' using errcode = '22023'; end if;
-  if not pay.can_manage(t, p_actor, p_user) then
+  if me = p_user then raise exception 'You can''t change your own access. Ask another administrator.' using errcode = '22023'; end if;
+  if not pay.can_manage(t, me, p_user) then
     raise exception 'This person has more access than you, so you can''t manage their account.' using errcode = '42501';
   end if;
   return a;
 end $$;
 
--- The permissions to store for a level and an optional custom list; refuses anything the actor lacks.
-create function pay.checked_permissions(p_actor uuid, p_level text, p_permissions text[]) returns text[]
+-- The permissions to store for a level and an optional custom list; refuses anything the caller lacks.
+create function pay.checked_permissions(p_level text, p_permissions text[]) returns text[]
 language plpgsql stable security definer
 set search_path = ''
 as $$
-declare t uuid := pay.actor_tenant(p_actor); keys text[];
+declare t uuid := pay.actor_tenant(); keys text[];
 begin
   if p_level not in ('administrator', 'manager', 'viewer') then
     raise exception 'Choose a permission level.' using errcode = '22023';
@@ -553,19 +524,19 @@ begin
   if not keys <@ pay.level_permissions('administrator') then
     raise exception 'Unknown permission.' using errcode = '22023';
   end if;
-  if not keys <@ pay.permissions_of(t, p_actor) then
+  if not keys <@ pay.permissions_of(t, app.current_user_id()) then
     raise exception 'You can''t give someone access that you don''t have yourself.' using errcode = '42501';
   end if;
   return keys;
 end $$;
 
 -- Validates a new user before the login is created.
-create function pay.user_check_create(p_actor uuid, p_username text, p_name text, p_level text, p_permissions text[]) returns void
+create function pay.user_check_create(p_username text, p_name text, p_level text, p_permissions text[]) returns void
 language plpgsql security definer
 set search_path = ''
 as $$
 begin
-  perform pay.checked_permissions(p_actor, p_level, p_permissions);
+  perform pay.checked_permissions(p_level, p_permissions);
   if p_username is null or p_username !~ '^[a-z0-9][a-z0-9._-]{2,30}$' then
     raise exception 'The user ID needs 3 to 31 characters: letters, numbers, dots, dashes or underscores.' using errcode = '22023';
   end if;
@@ -577,35 +548,40 @@ begin
   end if;
 end $$;
 
-create function pay.user_register(p_actor uuid, p_user uuid, p_username text, p_name text, p_email text,
+create function pay.user_register(p_user uuid, p_username text, p_name text, p_email text,
                                   p_level text, p_permissions text[], p_invite_hash text, p_expires timestamptz) returns void
 language plpgsql security definer
 set search_path = ''
 as $$
-declare t uuid := pay.actor_tenant(p_actor); keys text[]; rid uuid;
+declare t uuid := pay.actor_tenant(); me uuid := app.current_user_id(); keys text[]; rid uuid;
 begin
-  perform pay.user_check_create(p_actor, p_username, p_name, p_level, p_permissions);
-  keys := pay.checked_permissions(p_actor, p_level, p_permissions);
+  perform pay.user_check_create(p_username, p_name, p_level, p_permissions);
+  keys := pay.checked_permissions(p_level, p_permissions);
+  -- Only a login made for this user ID: nobody else's account can be pulled in or have its access changed.
+  if not exists (select 1 from auth.users u where u.id = p_user and u.email = p_username || '@users.alsaqqaf.invalid')
+     or p_invite_hash !~ '^[0-9a-f]{64}$' or p_expires > now() + interval '73 hours' then
+    raise exception 'That login can''t be used.' using errcode = '22023';
+  end if;
   if exists (select 1 from app.membership where user_id = p_user) then
     raise exception 'That login already belongs to someone.' using errcode = '23505';
   end if;
   insert into app.role (tenant_id, key, name_en, name_ar)
   values (t, 'payroll_user:' || p_user, 'Payments user', 'مستخدم المدفوعات') returning id into rid;
   insert into app.role_permission (role_id, permission_key) select rid, unnest(keys);
-  insert into app.membership (tenant_id, user_id, status, created_by) values (t, p_user, 'disabled', p_actor);
-  insert into app.user_role (tenant_id, user_id, role_id, created_by) values (t, p_user, rid, p_actor);
+  insert into app.membership (tenant_id, user_id, status, created_by) values (t, p_user, 'disabled', me);
+  insert into app.user_role (tenant_id, user_id, role_id, created_by) values (t, p_user, rid, me);
   insert into pay.user_account (user_id, tenant_id, username, display_name, contact_email, level, role_id,
                                 needs_setup, invite_hash, invite_expires_at, created_by)
-  values (p_user, t, p_username, btrim(p_name), nullif(btrim(p_email), ''), p_level, rid, true, p_invite_hash, p_expires, p_actor);
-  perform pay.audit(t, p_actor, 'user_added', 'user', p_user, pay.person_name(p_user),
+  values (p_user, t, p_username, btrim(p_name), nullif(btrim(p_email), ''), p_level, rid, true, p_invite_hash, p_expires, me);
+  perform pay.audit(t, 'payroll_user', p_user, 'PayrollUserAdded', pay.person_name(p_user),
     jsonb_build_object('level', jsonb_build_array(null, p_level), 'permissions', jsonb_build_array(null, to_jsonb(keys))));
 end $$;
 
-create function pay.user_update(p_actor uuid, p_user uuid, p_name text, p_email text, p_level text, p_permissions text[]) returns void
+create function pay.user_update(p_user uuid, p_name text, p_email text, p_level text, p_permissions text[]) returns void
 language plpgsql security definer
 set search_path = ''
 as $$
-declare a pay.user_account := pay.managed_account(p_actor, p_user); keys text[]; before text[]; diff jsonb := '{}';
+declare a pay.user_account := pay.managed_account(p_user); keys text[]; before text[]; diff jsonb := '{}';
 begin
   if a.level = 'member' then
     raise exception 'This person''s access comes from the expenses website, so it can''t be changed here.' using errcode = '22023';
@@ -613,7 +589,7 @@ begin
   if coalesce(length(btrim(p_name)), 0) not between 1 and 100 then
     raise exception 'Enter the person''s name.' using errcode = '22023';
   end if;
-  keys := pay.checked_permissions(p_actor, p_level, p_permissions);
+  keys := pay.checked_permissions(p_level, p_permissions);
   before := pay.permissions_of(a.tenant_id, p_user);
   delete from app.role_permission where role_id = a.role_id and permission_key <> all (keys);
   insert into app.role_permission (role_id, permission_key) select a.role_id, unnest(keys) on conflict do nothing;
@@ -622,14 +598,14 @@ begin
   if a.contact_email is distinct from nullif(btrim(p_email), '') then diff := diff || jsonb_build_object('email', jsonb_build_array(a.contact_email, nullif(btrim(p_email), ''))); end if;
   if a.level <> p_level then diff := diff || jsonb_build_object('level', jsonb_build_array(a.level, p_level)); end if;
   if not (before <@ keys and keys <@ before) then diff := diff || jsonb_build_object('permissions', jsonb_build_array(to_jsonb(before), to_jsonb(keys))); end if;
-  if diff <> '{}' then perform pay.audit(a.tenant_id, p_actor, 'user_changed', 'user', p_user, pay.person_name(p_user), diff); end if;
+  if diff <> '{}' then perform pay.audit(a.tenant_id, 'payroll_user', p_user, 'PayrollUserChanged', pay.person_name(p_user), diff); end if;
 end $$;
 
-create function pay.user_set_enabled(p_actor uuid, p_user uuid, p_enabled boolean) returns void
+create function pay.user_set_enabled(p_user uuid, p_enabled boolean) returns void
 language plpgsql security definer
 set search_path = ''
 as $$
-declare a pay.user_account := pay.managed_account(p_actor, p_user);
+declare a pay.user_account := pay.managed_account(p_user);
 begin
   if p_enabled then
     update pay.user_account set status = 'active' where user_id = p_user;
@@ -639,33 +615,36 @@ begin
     update app.membership set status = 'disabled' where tenant_id = a.tenant_id and user_id = p_user;
     perform app.revoke_access(p_user);
   end if;
-  perform pay.audit(a.tenant_id, p_actor, case when p_enabled then 'user_enabled' else 'user_disabled' end, 'user', p_user, pay.person_name(p_user));
+  perform pay.audit(a.tenant_id, 'payroll_user', p_user, case when p_enabled then 'PayrollUserEnabled' else 'PayrollUserDisabled' end, pay.person_name(p_user));
 end $$;
 
-create function pay.user_remove(p_actor uuid, p_user uuid) returns void
+create function pay.user_remove(p_user uuid) returns void
 language plpgsql security definer
 set search_path = ''
 as $$
-declare a pay.user_account := pay.managed_account(p_actor, p_user);
+declare a pay.user_account := pay.managed_account(p_user);
 begin
   if a.level = 'member' then
     raise exception 'This person also uses the expenses website. Disable them here instead.' using errcode = '22023';
   end if;
   perform app.revoke_access(p_user);
-  perform pay.audit(a.tenant_id, p_actor, 'user_removed', 'user', p_user, pay.person_name(p_user));
+  perform pay.audit(a.tenant_id, 'payroll_user', p_user, 'PayrollUserRemoved', pay.person_name(p_user));
   delete from app.membership where tenant_id = a.tenant_id and user_id = p_user;  -- takes user_role with it
   delete from app.role where id = a.role_id;
-  update pay.user_account set status = 'removed', removed_at = now(), removed_by = p_actor, needs_setup = false,
+  update pay.user_account set status = 'removed', removed_at = now(), removed_by = app.current_user_id(), needs_setup = false,
          invite_hash = null, invite_expires_at = null where user_id = p_user;
 end $$;
 
 -- A fresh one-time link. p_reset also cuts all current access until the link is used (new phone, lost phone).
-create function pay.user_new_link(p_actor uuid, p_user uuid, p_reset boolean, p_invite_hash text, p_expires timestamptz) returns void
+create function pay.user_new_link(p_user uuid, p_reset boolean, p_invite_hash text, p_expires timestamptz) returns void
 language plpgsql security definer
 set search_path = ''
 as $$
-declare a pay.user_account := pay.managed_account(p_actor, p_user);
+declare a pay.user_account := pay.managed_account(p_user);
 begin
+  if p_invite_hash !~ '^[0-9a-f]{64}$' or p_expires > now() + interval '73 hours' then
+    raise exception 'Invalid link.' using errcode = '22023';
+  end if;
   if a.status = 'disabled' then raise exception 'Enable this person first.' using errcode = '22023'; end if;
   if not p_reset and not a.needs_setup then
     raise exception 'This person has already used their link. Reset their authenticator instead.' using errcode = '22023';
@@ -673,7 +652,7 @@ begin
   update pay.user_account set needs_setup = true, invite_hash = p_invite_hash, invite_expires_at = p_expires where user_id = p_user;
   update app.membership set status = 'disabled' where tenant_id = a.tenant_id and user_id = p_user;
   perform app.revoke_access(p_user);
-  perform pay.audit(a.tenant_id, p_actor, case when p_reset then 'authenticator_reset' else 'link_sent' end, 'user', p_user, pay.person_name(p_user));
+  perform pay.audit(a.tenant_id, 'payroll_user', p_user, case when p_reset then 'PayrollAuthenticatorReset' else 'PayrollSetupLinkCreated' end, pay.person_name(p_user));
 end $$;
 
 -- What the setup page shows. Null when the link is wrong, used or expired.
@@ -707,7 +686,7 @@ begin
    where user_id = p_user and status = 'active' and needs_setup returning * into a;
   if a.user_id is null then raise exception 'This setup link is no longer valid.' using errcode = 'P0002'; end if;
   update app.membership set status = 'active' where tenant_id = a.tenant_id and user_id = p_user;
-  perform pay.audit(a.tenant_id, p_user, 'password_set', 'user', p_user, pay.person_name(p_user));
+  perform pay.audit(a.tenant_id, 'payroll_user', p_user, 'PayrollSetupLinkUsed', pay.person_name(p_user));
 end $$;
 
 -- If setting the password failed (for example too weak), the same link can be tried again.
@@ -729,17 +708,18 @@ begin
   end loop;
 end $$;
 grant usage on schema pay to service_role;
+-- As the signed-in administrator:
 grant execute on function
-  pay.user_check_create(uuid, text, text, text, text[]),
-  pay.user_register(uuid, uuid, text, text, text, text, text[], text, timestamptz),
-  pay.user_update(uuid, uuid, text, text, text, text[]),
-  pay.user_set_enabled(uuid, uuid, boolean),
-  pay.user_remove(uuid, uuid),
-  pay.user_new_link(uuid, uuid, boolean, text, timestamptz),
-  pay.invite_lookup(text), pay.invite_consume(text), pay.invite_finish(uuid), pay.invite_restore(uuid, text)
+  pay.user_check_create(text, text, text, text[]),
+  pay.user_register(uuid, text, text, text, text, text[], text, timestamptz),
+  pay.user_update(uuid, text, text, text, text[]),
+  pay.user_set_enabled(uuid, boolean),
+  pay.user_remove(uuid),
+  pay.user_new_link(uuid, boolean, text, timestamptz)
+  to authenticated;
+-- Before anyone is signed in (the holder of a setup link), through the Edge Function only:
+grant execute on function pay.invite_lookup(text), pay.invite_consume(text), pay.invite_finish(uuid), pay.invite_restore(uuid, text)
   to service_role;
-revoke all on function pay.require_user_admin() from public, anon;
-grant execute on function pay.require_user_admin() to authenticated;
 
 -- ---------------------------------------------------------------- for the signed-in person
 -- Name to show, and the login record (once per session, only after the authenticator step).
@@ -759,7 +739,7 @@ begin
   select * into a from pay.user_account where user_id = u for update;
   if a.last_session is distinct from s or a.last_login_at is null then
     update pay.user_account set last_login_at = now(), last_session = s where user_id = u;
-    perform pay.audit(t, u, 'login', 'user', u, pay.person_name(u));
+    perform pay.audit(t, 'payroll_user', u, 'PayrollSignedIn', pay.person_name(u));
   end if;
   return jsonb_build_object('user_id', u, 'name', a.display_name, 'username', a.username, 'level', a.level);
 end $$;
@@ -803,3 +783,40 @@ begin
 end $$;
 revoke all on function pay.my_account(), pay.list_users() from public, anon;
 grant execute on function pay.my_account(), pay.list_users() to authenticated;
+
+-- The Audit Log screen: payroll events from the chain, newest first.
+create function pay.audit_events(p_before bigint default null, p_streams text[] default null, p_limit int default 100) returns jsonb
+language plpgsql stable security definer
+set search_path = ''
+as $$
+declare t uuid := app.current_tenant_id();
+begin
+  perform pay.need('payroll.audit');
+  return (select coalesce(jsonb_agg(to_jsonb(x) order by x.seq desc), '[]'::jsonb) from (
+    select e.seq, e.occurred_at as at, e.actor_id, e.event_type, e.stream_type, e.stream_id,
+           coalesce(e.payload ->> 'actor_name', 'System') as actor_name, e.payload ->> 'label' as label, e.payload -> 'changes' as changes
+      from app.domain_event e
+     where e.tenant_id = t and e.stream_type like 'payroll\_%' and not (e.payload ? 'blank')
+       and (p_before is null or e.seq < p_before) and (p_streams is null or e.stream_type = any (p_streams))
+     order by e.seq desc limit least(greatest(p_limit, 1), 200)) x);
+end $$;
+revoke all on function pay.audit_events(bigint, text[], int) from public, anon;
+grant execute on function pay.audit_events(bigint, text[], int) to authenticated;
+
+-- ---------------------------------------------------------------- expenses data stays with expenses users
+-- These were readable by any active member; payments-only people have no business with them.
+create function app.uses_expenses() returns boolean
+language sql stable
+set search_path = ''
+as $$
+  select app.has_permission('expense.read_all') or app.has_permission('expense.read_own')
+      or app.has_permission('expense.create') or app.has_permission('report.read')
+$$;
+revoke all on function app.uses_expenses() from public, anon;
+grant execute on function app.uses_expenses() to authenticated, app_commands, app_worker;
+alter policy vendor_read on app.vendor using (tenant_id = (select app.current_tenant_id()) and (select app.uses_expenses()));
+alter policy account_read on app.account using (tenant_id = (select app.current_tenant_id()) and (select app.uses_expenses()));
+alter policy category_read on app.expense_category using (tenant_id = (select app.current_tenant_id()) and (select app.uses_expenses()));
+alter policy tax_rate_read on app.tax_rate using (tenant_id = (select app.current_tenant_id()) and (select app.uses_expenses()));
+alter policy pma_read on app.payment_method_account using (tenant_id = (select app.current_tenant_id()) and (select app.uses_expenses()));
+alter policy period_read on app.period using (tenant_id = (select app.current_tenant_id()) and (select app.uses_expenses()));
