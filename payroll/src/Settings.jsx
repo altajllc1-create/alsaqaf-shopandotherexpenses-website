@@ -87,7 +87,7 @@ function Formulas({ settings, editable, onSaved }) {
   );
 }
 
-function General({ settings, editable, onSaved }) {
+function General({ settings, editable, mayPct, onSaved }) {
   const act = useAction();
   const [pct, setPct] = useState(settings.default_pct);
   const [dow, setDow] = useState(settings.week_start_dow);
@@ -109,7 +109,7 @@ function General({ settings, editable, onSaved }) {
       <h2>Sheet</h2>
       <div className="grid g2 narrow">
         <label>Default percentage
-          <span className="suffix-input"><input type="number" min="0" max="100" step="0.001" value={pct} disabled={!editable} onChange={e => setPct(e.target.value)} required /><span>%</span></span>
+          <span className="suffix-input"><input type="number" min="0" max="100" step="0.001" value={pct} disabled={!editable || !mayPct} onChange={e => setPct(e.target.value)} required /><span>%</span></span>
           <span className="hint">Used for new weeks. A company can have its own, and you can change any driver's rate on the sheet.</span>
         </label>
         <label>Weeks start on
@@ -175,8 +175,8 @@ export function Settings({ can, settings, companies, drivers, reloadOrg }) {
   if (!settings) return null;
   return (
     <>
-      <PageHeader title="Settings" sub={editable ? "Formulas, percentage, week start and backups." : "Only an owner or manager can change these settings."} />
-      <General settings={settings} editable={editable} onSaved={reloadOrg} />
+      <PageHeader title="Settings" sub={editable ? "Formulas, percentage, week start and backups." : "Your account can view these settings but not change them."} />
+      <General settings={settings} editable={editable} mayPct={can("payroll.pct")} onSaved={reloadOrg} />
       <Formulas settings={settings} editable={editable} onSaved={reloadOrg} />
       <Backup settings={settings} companies={companies} drivers={drivers} />
       <p className="hint backup-note"><DatabaseBackup /> Weeks and payment lines that hold numbers can't be deleted, and drivers or companies with history are archived instead of deleted.</p>

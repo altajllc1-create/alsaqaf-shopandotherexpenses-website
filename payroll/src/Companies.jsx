@@ -4,7 +4,7 @@ import { fleet, pay, payRpc, run, sortCompanies } from "./lib.js";
 import { Confirm, ErrorNote, Modal, PageHeader, useAction, useLoad } from "./ui.jsx";
 import { DriverForm } from "./Sheet.jsx";
 
-function CompanyForm({ company, onClose, onSaved }) {
+function CompanyForm({ company, can, onClose, onSaved }) {
   const act = useAction();
   const [name, setName] = useState(company?.name || "");
   const [pct, setPct] = useState(company?.default_pct ?? "");
@@ -12,7 +12,8 @@ function CompanyForm({ company, onClose, onSaved }) {
   const [kind, setKind] = useState(company?.kind || "trucking");
   async function submit(e) {
     e.preventDefault();
-    const row = { name: name.trim(), default_pct: pct === "" ? null : Number(pct), sort: Number(sort) || 0, kind };
+    const row = { name: name.trim(), sort: Number(sort) || 0, kind };
+    if (can("payroll.pct")) row.default_pct = pct === "" ? null : Number(pct);
     const ok = await act.run(() => run(company ? pay("company").update(row).eq("id", company.id) : pay("company").insert(row)));
     if (ok !== undefined) {
       onSaved();
@@ -33,7 +34,7 @@ function CompanyForm({ company, onClose, onSaved }) {
         </label>
         <div className="grid g2">
           <label>Percentage for this company
-            <input type="number" min="0" max="100" step="0.001" value={pct} placeholder="Use the default" onChange={e => setPct(e.target.value)} />
+            <input type="number" min="0" max="100" step="0.001" value={pct} placeholder="Use the default" disabled={!can("payroll.pct")} onChange={e => setPct(e.target.value)} />
           </label>
           <label>Order on the sheet
             <input type="number" step="1" value={sort} onChange={e => setSort(e.target.value)} />
@@ -107,7 +108,7 @@ function ImportFleet({ companies, drivers, fleetDrivers, onClose, onDone }) {
 }
 
 export function Companies({ can, companies, drivers, reloadOrg }) {
-  const manage = can("payroll.manage");
+  const manage = can("payroll.companies");
   const fleetDrivers = useLoad(async () => (can("fleet.read")
     ? run(fleet("driver_list").select("id, name, unit_number, active").order("name")) : []), []);
   const [showArchived, setShowArchived] = useState(false);
@@ -211,7 +212,7 @@ export function Companies({ can, companies, drivers, reloadOrg }) {
         })}
       </div>
 
-      {editCompany && <CompanyForm company={editCompany.id ? editCompany : null} onClose={() => setEditCompany(null)} onSaved={reloadOrg} />}
+      {editCompany && <CompanyForm company={editCompany.id ? editCompany : null} can={can} onClose={() => setEditCompany(null)} onSaved={reloadOrg} />}
       {editDriver && (
         <DriverForm companies={companies.filter(c => c.active)} driver={editDriver.id ? editDriver : null} defaultCompany={editDriver.company_id}
           fleetDrivers={fleetDrivers.data || []} onSave={saveDriver} onClose={() => setEditDriver(null)} />

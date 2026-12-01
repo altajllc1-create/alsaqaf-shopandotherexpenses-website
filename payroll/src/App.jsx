@@ -1,18 +1,22 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Building2, ExternalLink, History as HistoryIcon, LogOut, Menu, ReceiptText, Settings as SettingsIcon, Sheet as SheetIcon, Truck, X } from "lucide-react";
-import { apiRpc, configError, pay, run, supabase, todayIso, weekStartFor } from "./lib.js";
-import { Login, Mfa } from "./Auth.jsx";
+import { Building2, ClipboardList, ExternalLink, History as HistoryIcon, LogOut, Menu, ReceiptText, Settings as SettingsIcon, Sheet as SheetIcon, Truck, Users as UsersIcon, X } from "lucide-react";
+import { apiRpc, configError, pay, payRpc, run, supabase, todayIso, weekStartFor } from "./lib.js";
+import { Invite, Login, Mfa } from "./Auth.jsx";
 import { Sheet } from "./Sheet.jsx";
 import { History } from "./History.jsx";
 import { Companies } from "./Companies.jsx";
 import { Settings } from "./Settings.jsx";
+import { Users } from "./Users.jsx";
+import { AuditLog } from "./AuditLog.jsx";
 import { ErrorNote, useLoad } from "./ui.jsx";
 
 const NAV = [
   ["sheet", "Weekly Payments", SheetIcon],
   ["history", "History", HistoryIcon],
   ["companies", "Companies & Drivers", Building2],
-  ["settings", "Settings", SettingsIcon]
+  ["settings", "Settings", SettingsIcon],
+  ["users", "User Management", UsersIcon, "payroll.users"],
+  ["audit", "Audit Log", ClipboardList, "payroll.audit"]
 ];
 
 function readHash() {
@@ -20,9 +24,10 @@ function readHash() {
   return { page: NAV.some(n => n[0] === page) ? page : "sheet", week: /^\d{4}-\d{2}-\d{2}$/.test(week || "") ? week : null };
 }
 
-function Workspace({ ctx, session, signOut }) {
+function Workspace({ ctx, account, session, signOut }) {
   const perms = new Set(ctx.permissions || []);
   const can = p => perms.has(p);
+  const seesExpenses = can("expense.read_all") || can("expense.read_own");
   const [page, setPage] = useState(() => readHash().page);
   const [weekStart, setWeekStart] = useState(() => readHash().week);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -57,7 +62,9 @@ function Workspace({ ctx, session, signOut }) {
     setPage(key);
     setMenuOpen(false);
   };
-  const email = session?.user?.email || "";
+  const person = account?.name || session?.user?.email || "";
+  const levelName = { administrator: "Administrator", manager: "Manager", viewer: "View only" }[account?.level]
+    || (ctx.roles || []).join(", ").replace(/_/g, " ");
   const props = { can, settings, companies: org.data?.companies || [], drivers: org.data?.drivers || [], reloadOrg: org.reload };
 
   return (
@@ -78,21 +85,21 @@ function Workspace({ ctx, session, signOut }) {
           <button className="icon-btn close" onClick={() => setMenuOpen(false)} aria-label="Close menu"><X /></button>
         </div>
         <nav>
-          {NAV.map(([key, label, Icon]) => (
+          {NAV.filter(n => !n[3] || can(n[3])).map(([key, label, Icon]) => (
             <button key={key} className={page === key ? "nav active" : "nav"} onClick={() => go(key)} aria-current={page === key ? "page" : undefined}>
               <Icon /> {label}
             </button>
           ))}
         </nav>
         <div className="sidebar-foot">
-          <span className="side-heading">Other websites</span>
-          <a className="side-link" href="/"><ReceiptText /> Shop & Expenses <ExternalLink className="tail" /></a>
+          {(seesExpenses || can("fleet.read")) && <span className="side-heading">Other websites</span>}
+          {seesExpenses && <a className="side-link" href="/"><ReceiptText /> Shop & Expenses <ExternalLink className="tail" /></a>}
           {can("fleet.read") && <a className="side-link" href="/drivers/"><Truck /> Drivers & Fleet <ExternalLink className="tail" /></a>}
           <div className="user">
-            <span className="avatar">{email.charAt(0) || "?"}</span>
+            <span className="avatar">{person.charAt(0) || "?"}</span>
             <div>
-              <b title={email}>{email}</b>
-              <small>{(ctx.roles || []).join(", ").replace(/_/g, " ")}</small>
+              <b title={person}>{person}</b>
+              <small>{levelName}{account?.username ? ` · ${account.username}` : ""}</small>
             </div>
           </div>
           <button className="side-link" onClick={signOut}><LogOut /> Sign out</button>
@@ -107,6 +114,8 @@ function Workspace({ ctx, session, signOut }) {
             {page === "history" && <History companies={props.companies} openWeek={w => { setWeekStart(w); go("sheet"); }} />}
             {page === "companies" && <Companies {...props} />}
             {page === "settings" && <Settings {...props} />}
+            {page === "users" && can("payroll.users") && <Users myPermissions={perms} />}
+            {page === "audit" && can("payroll.audit") && <AuditLog />}
           </>
         )}
       </main>
@@ -114,10 +123,17 @@ function Workspace({ ctx, session, signOut }) {
   );
 }
 
+/** The one-time token from a setup link (#invite/<token>). */
+function readInvite() {
+  return window.location.hash.match(/^#invite\/([0-9a-f]{64})$/)?.[1] || null;
+}
+
 export default function App() {
   const [phase, setPhase] = useState("loading");
   const [session, setSession] = useState(null);
   const [ctx, setCtx] = useState(null);
+  const [account, setAccount] = useState(null);
+  const [invite, setInvite] = useState(readInvite);
   const [error, setError] = useState("");
 
   const evaluate = useCallback(async s => {
@@ -132,6 +148,12 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    const onHash = () => readInvite() && setInvite(readInvite());
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  useEffect(() => {
     if (!supabase) return;
     supabase.auth.getSession().then(({ data }) => evaluate(data.session));
     const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
@@ -143,8 +165,9 @@ export default function App() {
   useEffect(() => {
     if (phase !== "context") return;
     apiRpc("my_context")
-      .then(c => {
+      .then(async c => {
         setCtx(c);
+        setAccount(await payRpc("my_account"));
         setPhase(c?.tenant && (c.permissions || []).includes("payroll.read") ? "ready" : "denied");
       })
       .catch(e => {
@@ -156,9 +179,14 @@ export default function App() {
   async function signOut() {
     await supabase.auth.signOut();
     setCtx(null);
+    setAccount(null);
   }
 
   if (configError) return <div className="center-screen"><div className="error">{configError}</div></div>;
+  if (invite) return <Invite token={invite} onDone={() => {
+    window.history.replaceState(null, "", window.location.pathname);
+    setInvite(null);
+  }} />;
   if (phase === "loading" || phase === "context") return <div className="center-screen loading">Loading…</div>;
   if (phase === "login") return <Login />;
   if (phase === "mfa") return <Mfa onVerified={() => setPhase("context")} onSignOut={signOut} />;
@@ -167,11 +195,11 @@ export default function App() {
       <div className="center-screen">
         <div className="notice-card">
           <h1>No access</h1>
-          <p>{error || "This account doesn't have access to driver payments. Ask the owner to give you a role with payroll access."}</p>
+          <p>{error || "This account doesn't have access to driver payments, or its access was turned off. Ask your administrator."}</p>
           <button className="btn primary" onClick={signOut}>Sign out</button>
         </div>
       </div>
     );
   }
-  return <Workspace ctx={ctx} session={session} signOut={signOut} />;
+  return <Workspace ctx={ctx} account={account} session={session} signOut={signOut} />;
 }

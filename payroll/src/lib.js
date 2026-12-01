@@ -41,6 +41,22 @@ export async function payRpc(name, args = {}) {
   return data;
 }
 
+// Supabase allows one account per email, so people who share the company email sign in with a user ID. It maps
+// to an internal address on a reserved domain (same in supabase/functions/payroll-users).
+const USER_DOMAIN = "users.alsaqqaf.invalid";
+export const loginEmail = login => {
+  const s = login.trim();
+  return s.includes("@") ? s : `${s.toLowerCase()}@${USER_DOMAIN}`;
+};
+
+/** User management and setup links (Edge Function payroll-users). */
+export async function usersApi(action, args = {}) {
+  const { data, error } = await supabase.functions.invoke("payroll-users", { body: { action, ...args } });
+  if (!error) return data;
+  const body = await error.context?.json?.().catch(() => null);
+  throw new Error(body?.error || "The user service couldn't be reached. Please try again.");
+}
+
 function friendly(error) {
   const m = error.message || String(error);
   if (/company_name_uq/.test(m)) return "Another company already has that name.";
