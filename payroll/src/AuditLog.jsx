@@ -9,7 +9,7 @@ const STREAMS = { payments: ["payroll_line", "payroll_company_receipt", "payroll
 const ENTITY = { Line: "payment", Receipt: "pay received", Week: "week", Company: "company", Driver: "driver", Settings: "settings" };
 const EVENTS = {
   PayrollSignedIn: "Signed in", PayrollUserAdded: "Added user", PayrollUserChanged: "Changed user", PayrollUserEnabled: "Enabled user",
-  PayrollUserDisabled: "Disabled user", PayrollUserRemoved: "Removed user", PayrollAuthenticatorReset: "Reset authenticator",
+  PayrollUserDisabled: "Disabled user", PayrollUserRemoved: "Removed user", PayrollAuthenticatorReset: "Reset sign-in",
   PayrollSetupLinkCreated: "Created setup link", PayrollSetupLinkUsed: "Setup link used"
 };
 function describe(type) {

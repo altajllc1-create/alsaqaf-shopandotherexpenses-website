@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Building2, ClipboardList, ExternalLink, History as HistoryIcon, LogOut, Menu, ReceiptText, Settings as SettingsIcon, Sheet as SheetIcon, Truck, Users as UsersIcon, X } from "lucide-react";
-import { apiRpc, configError, pay, payRpc, run, supabase, todayIso, weekStartFor } from "./lib.js";
-import { Invite, Login, Mfa } from "./Auth.jsx";
+import { configError, pay, payRpc, run, supabase, todayIso, weekStartFor } from "./lib.js";
+import { Invite, Login } from "./Auth.jsx";
 import { Sheet } from "./Sheet.jsx";
 import { History } from "./History.jsx";
 import { Companies } from "./Companies.jsx";
@@ -139,12 +139,7 @@ export default function App() {
   const evaluate = useCallback(async s => {
     setSession(s);
     if (!s) return setPhase("login");
-    const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-    if (error) {
-      setError(error.message);
-      return setPhase("login");
-    }
-    setPhase(data.currentLevel === "aal2" ? "context" : "mfa");
+    setPhase("context"); // password only on this site (ADR 0019)
   }, []);
 
   useEffect(() => {
@@ -164,7 +159,7 @@ export default function App() {
 
   useEffect(() => {
     if (phase !== "context") return;
-    apiRpc("my_context")
+    payRpc("my_context")
       .then(async c => {
         setCtx(c);
         setAccount(await payRpc("my_account"));
@@ -189,7 +184,6 @@ export default function App() {
   }} />;
   if (phase === "loading" || phase === "context") return <div className="center-screen loading">Loading…</div>;
   if (phase === "login") return <Login />;
-  if (phase === "mfa") return <Mfa onVerified={() => setPhase("context")} onSignOut={signOut} />;
   if (phase === "denied") {
     return (
       <div className="center-screen">

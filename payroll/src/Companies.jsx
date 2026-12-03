@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Building2, Download, Link2, Pencil, Plus, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
-import { fleet, pay, payRpc, run, sortCompanies } from "./lib.js";
+import { pay, payRpc, run, sortCompanies } from "./lib.js";
 import { Confirm, ErrorNote, Modal, PageHeader, useAction, useLoad } from "./ui.jsx";
 import { DriverForm } from "./Sheet.jsx";
 
@@ -110,7 +110,7 @@ function ImportFleet({ companies, drivers, fleetDrivers, onClose, onDone }) {
 export function Companies({ can, companies, drivers, reloadOrg }) {
   const manage = can("payroll.companies");
   const fleetDrivers = useLoad(async () => (can("fleet.read")
-    ? run(fleet("driver_list").select("id, name, unit_number, active").order("name")) : []), []);
+    ? run(pay("fleet_driver").select("id, name, unit_number, active").order("name")) : []), []);
   const [showArchived, setShowArchived] = useState(false);
   const [editCompany, setEditCompany] = useState(null); // {} = new
   const [editDriver, setEditDriver] = useState(null);   // { company_id } or a driver

@@ -52,7 +52,7 @@ export function Login() {
   );
 }
 
-/** Setup link, step 1: choose a password. Signing in then leads straight to the QR code (Mfa below). */
+/** Setup link: choose a password, then sign in. Payments need no authenticator (ADR 0019). */
 export function Invite({ token, onDone }) {
   const [who, setWho] = useState(null);
   const [password, setPassword] = useState("");
@@ -96,9 +96,8 @@ export function Invite({ token, onDone }) {
   }
   return (
     <Card onSubmit={submit}>
-      <span className="step">Step 1 of 2</span>
       <h1>{who ? `Welcome, ${who.name}` : "Welcome"}</h1>
-      <p>Choose a password only you know. Next you'll connect your own authenticator app.</p>
+      <p>Choose a password only you know.</p>
       <label>Your user ID
         <input value={who?.login || ""} readOnly autoComplete="username" />
         <small className="hint">Write this down. You'll use it to sign in.</small>
@@ -111,68 +110,7 @@ export function Invite({ token, onDone }) {
         <input type="password" value={again} onChange={e => setAgain(e.target.value)} required autoComplete="new-password" />
       </label>
       {error && <div className="error" role="alert">{error}</div>}
-      <button className="btn primary full" disabled={busy || !who}>{busy ? "Saving…" : "Continue"}</button>
-    </Card>
-  );
-}
-
-/** Second factor: ask for the authenticator code, or enrol one (QR code) the first time. */
-export function Mfa({ onVerified, onSignOut }) {
-  const [factorId, setFactorId] = useState(null);
-  const [enroll, setEnroll] = useState(null);
-  const [code, setCode] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-
-  useEffect(() => {
-    (async () => {
-      const { data, error } = await supabase.auth.mfa.listFactors();
-      if (error) return setError(error.message);
-      const verified = (data.totp || []).find(f => f.status === "verified");
-      if (verified) return setFactorId(verified.id);
-      for (const f of data.all || []) {
-        if (f.factor_type === "totp" && f.status !== "verified") await supabase.auth.mfa.unenroll({ factorId: f.id });
-      }
-      const res = await supabase.auth.mfa.enroll({ factorType: "totp", issuer: "ALSAQQAF Payments", friendlyName: `Authenticator ${new Date().toISOString().slice(0, 10)}` });
-      if (res.error) return setError(res.error.message);
-      setFactorId(res.data.id);
-      setEnroll({ qr: res.data.totp.qr_code, uri: res.data.totp.uri }); // the secret itself is never shown
-    })();
-  }, []);
-
-  async function submit(e) {
-    e.preventDefault();
-    setBusy(true);
-    setError("");
-    const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId, code: code.trim() });
-    if (error) {
-      setError(error.code === "mfa_verification_failed" ? "That code isn't right. Wait for the next code and try again." : error.message);
-      setCode("");
-      setBusy(false);
-      return;
-    }
-    await supabase.auth.refreshSession();
-    setBusy(false);
-    onVerified();
-  }
-
-  return (
-    <Card onSubmit={submit}>
-      <h1>{enroll ? "Set up your authenticator" : "Two-step login"}</h1>
-      <p>{enroll ? "Scan this QR code with Google Authenticator, Microsoft Authenticator or Authy on your own phone, then enter the 6-digit code. The QR code is only for you, so don't share it." : "Enter the 6-digit code from your authenticator app."}</p>
-      {enroll && (
-        <div className="mfa-enroll">
-          <img src={enroll.qr} alt="QR code" />
-          <small>On your phone right now? <a href={enroll.uri}>Open in your authenticator app</a></small>
-        </div>
-      )}
-      <label>6-digit code
-        <input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code}
-          onChange={e => setCode(e.target.value.replace(/\D/g, ""))} required autoFocus />
-      </label>
-      {error && <div className="error">{error}</div>}
-      <button className="btn primary full" disabled={busy || !factorId}>Verify</button>
-      <button type="button" className="link-button" onClick={onSignOut}>Sign out</button>
+      <button className="btn primary full" disabled={busy || !who}>{busy ? "Saving…" : "Save and sign in"}</button>
     </Card>
   );
 }

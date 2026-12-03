@@ -24,7 +24,7 @@ export const LEVELS = {
 const STATUS = {
   active: ["Active", "green"],
   invited: ["Invited", "yellow"],
-  needs_authenticator: ["Needs authenticator", "yellow"],
+  needs_authenticator: ["Active", "green"], // no authenticator needed on payments (ADR 0019)
   link_expired: ["Setup link expired", "red"],
   disabled: ["Disabled", "gray"]
 };
@@ -39,7 +39,7 @@ function LinkDialog({ name, login, token, expires, reset, onClose }) {
   return (
     <Modal title={reset ? `New setup link for ${name}` : `${name} is ready to register`} onClose={onClose}>
       <div className="form">
-        <p className="confirm-text">Send this link only to {name}, for example by text message. They'll choose their own password and scan their own QR code.</p>
+        <p className="confirm-text">Send this link only to {name}, for example by text message. They'll choose their own password.</p>
         <label>User ID<input readOnly value={login} /></label>
         <label>Setup link
           <input readOnly value={url} onFocus={e => e.target.select()} />
@@ -155,19 +155,19 @@ export function Users({ myPermissions }) {
     },
     remove: {
       title: `Remove ${confirm.user.name}?`, label: "Remove user",
-      message: "Their login, password and authenticator are deleted and they're signed out right away. Payments they entered stay, and the audit log keeps their name. Nobody else is affected.",
+      message: "Their login and password are deleted and they're signed out right away. Payments they entered stay, and the audit log keeps their name. Nobody else is affected.",
       run: async () => { await usersApi("remove", { user_id: confirm.user.user_id }); list.reload(); }
     },
     reset: {
-      title: `Reset ${confirm.user.name}'s authenticator?`, label: "Reset authenticator",
-      message: "Their old authenticator and password stop working and they're signed out right away. You'll get a one-time link for them to choose a new password and scan a new QR code.",
+      title: `Reset ${confirm.user.name}'s password?`, label: "Reset password",
+      message: "Their old password stops working and they're signed out right away. You'll get a one-time link for them to choose a new password.",
       run: () => sendLink(confirm.user, "reset")
     }
   }[confirm.kind];
 
   return (
     <>
-      <PageHeader title="User Management" sub="Each person has their own user ID, password and authenticator, even when the email is the same.">
+      <PageHeader title="User Management" sub="Each person has their own user ID and password, even when the email is the same.">
         <button className="btn primary" onClick={() => setEditing({})}><UserPlus /> Add user</button>
       </PageHeader>
       <ErrorNote error={list.error || act.error} />
@@ -175,7 +175,7 @@ export function Users({ myPermissions }) {
         <section className="panel flush">
           <div className="table-wrap">
             <table className="list users">
-              <thead><tr><th>Person</th><th>User ID</th><th>Permission</th><th>Status</th><th>Authenticator</th><th>Last login</th><th aria-label="Actions" /></tr></thead>
+              <thead><tr><th>Person</th><th>User ID</th><th>Permission</th><th>Status</th><th>Last login</th><th aria-label="Actions" /></tr></thead>
               <tbody>
                 {users.map(u => {
                   const [label, tone] = STATUS[u.status] || [u.status, "gray"];
@@ -186,7 +186,6 @@ export function Users({ myPermissions }) {
                       <td>{u.username || <span className="muted">Uses email</span>}</td>
                       <td>{own ? LEVELS[u.level].label : (u.roles || []).join(", ")}{isCustom(u) && <span className="tag">Customized</span>}</td>
                       <td><Badge label={label} tone={tone} /></td>
-                      <td>{u.authenticator ? <span className="linked"><ShieldCheck /> Set up</span> : <span className="muted">Not set up</span>}</td>
                       <td>{when(u.last_login_at)}</td>
                       <td className="row-actions">
                         {u.can_manage && (
@@ -194,7 +193,7 @@ export function Users({ myPermissions }) {
                             {u.status !== "disabled" && (u.status === "invited" || u.status === "link_expired") &&
                               <button className="icon-btn tiny" disabled={act.busy} title="New setup link" aria-label={`New setup link for ${u.name}`} onClick={() => act.run(() => sendLink(u, "link"))}><Link2 /></button>}
                             {(u.status === "active" || u.status === "needs_authenticator") &&
-                              <button className="icon-btn tiny" title="Reset authenticator" aria-label={`Reset ${u.name}'s authenticator`} onClick={() => setConfirm({ kind: "reset", user: u })}><KeyRound /></button>}
+                              <button className="icon-btn tiny" title="Reset password" aria-label={`Reset ${u.name}'s password`} onClick={() => setConfirm({ kind: "reset", user: u })}><KeyRound /></button>}
                             {own && <button className="icon-btn tiny" title="Edit" aria-label={`Edit ${u.name}`} onClick={() => setEditing(u)}><Pencil /></button>}
                             {u.status === "disabled"
                               ? <button className="btn small" disabled={act.busy} onClick={() => enable(u)}>Enable</button>

@@ -4,7 +4,7 @@ import {
   Trash2, UserPlus
 } from "lucide-react";
 import {
-  addDays, computeLine, computeStaff, fleet, fmtDay, fmtWeek, calculator, isStaff, money, parseAmount, pay, payRpc, pctLabel,
+  addDays, computeLine, computeStaff, fmtDay, fmtWeek, calculator, isStaff, money, parseAmount, pay, payRpc, pctLabel,
   receiptInfo, RECEIPT_STATUS, run, sortCompanies, sortLines, STAFF_COLUMNS, STATUS, statusFor, statusInfo, sumRows, todayIso,
   visibleColumns, weekStartFor, FORMULA_STEPS
 } from "./lib.js";
@@ -321,7 +321,7 @@ export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart,
   };
 
   const fleetDrivers = useLoad(async () => (can("fleet.read")
-    ? run(fleet("driver_list").select("id, name, unit_number, active").order("name")) : []), []);
+    ? run(pay("fleet_driver").select("id, name, unit_number, active").order("name")) : []), []);
 
   const [q, setQ] = useState("");
   const [companyFilter, setCompanyFilter] = useState("");

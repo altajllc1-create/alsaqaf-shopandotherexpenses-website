@@ -21,16 +21,9 @@ export const supabase = configError ? null : createClient(url, anon);
 
 /** Table in schema `pay` (RLS-filtered to the signed-in company). */
 export const pay = table => supabase.schema("pay").from(table);
-export const fleet = table => supabase.schema("fleet").from(table);
 
 export async function run(query) {
   const { data, error } = await query;
-  if (error) throw new Error(friendly(error));
-  return data;
-}
-
-export async function apiRpc(name, args = {}) {
-  const { data, error } = await supabase.schema("api").rpc(name, args);
   if (error) throw new Error(friendly(error));
   return data;
 }
