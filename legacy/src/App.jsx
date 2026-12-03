@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Banknote, Languages, LogOut, Menu, ReceiptText, Truck, Users as UsersIcon, Wrench, X } from "lucide-react";
 import { clientError, configError, rpc, supabase } from "./lib.js";
 import { I18n, makeT } from "./i18n.js";
-import { Login, Mfa } from "./Auth.jsx";
+import { Login } from "./Auth.jsx";
 import { Expenses } from "./Expenses.jsx";
 import { TrucksShops, Users } from "./Screens.jsx";
 
@@ -40,7 +40,7 @@ export default function App() {
   const i18n = useMemo(() => ({ locale, t }), [locale, t]);
 
   const [session, setSession] = useState(null);
-  const [phase, setPhase] = useState("loading"); // loading | login | mfa | context | ready | denied
+  const [phase, setPhase] = useState("loading"); // loading | login | context | ready | denied
   const [ctx, setCtx] = useState(null);
   const [error, setError] = useState("");
   const [page, setPage] = useState("expenses");
@@ -59,13 +59,7 @@ export default function App() {
   const evaluate = useCallback(async s => {
     setSession(s);
     if (!s) return setPhase("login");
-    const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-    if (error) {
-      setError(error.message);
-      return setPhase("login");
-    }
-    if (data.currentLevel !== "aal2") return setPhase("mfa");
-    setPhase("context");
+    setPhase("context"); // password only, no authenticator code (ADR 0020)
   }, []);
 
   const loadContext = useCallback(async () => {
@@ -132,7 +126,6 @@ export default function App() {
   }
   if (phase === "loading" || phase === "context") return wrap(<div className="loading">Loading workspace…</div>);
   if (phase === "login") return wrap(<Login />);
-  if (phase === "mfa") return wrap(<Mfa onVerified={() => setPhase("context")} onSignOut={signOut} />);
   if (phase === "denied") {
     return wrap(
       <SetupScreen title={t("noAccess")}>
