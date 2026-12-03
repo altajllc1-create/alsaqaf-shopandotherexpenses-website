@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { supabase } from "./lib.js";
+import { loginEmail, supabase, usersApi } from "./lib.js";
 
 function Card({ children, onSubmit }) {
   return (
@@ -19,7 +19,7 @@ function Card({ children, onSubmit }) {
 }
 
 export function Login() {
-  const [email, setEmail] = useState("");
+  const [login, setLogin] = useState("");
   const [password, setPassword] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -28,17 +28,20 @@ export function Login() {
     e.preventDefault();
     setBusy(true);
     setError("");
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) setError(error.message);
+    const { error } = await supabase.auth.signInWithPassword({ email: loginEmail(login), password });
+    if (error) {
+      setError(error.code === "invalid_credentials" ? "That user ID or password isn't right."
+        : error.code === "user_banned" ? "This account is turned off. Ask your administrator." : error.message);
+    }
     setBusy(false);
   }
 
   return (
     <Card onSubmit={submit}>
       <h1>Sign in</h1>
-      <p>Use the same account as the expenses website.</p>
-      <label>Email address
-        <input type="email" value={email} onChange={e => setEmail(e.target.value)} required autoComplete="username" />
+      <p>Use your own user ID. If you already sign in to the expenses website, use that email.</p>
+      <label>User ID or email
+        <input value={login} onChange={e => setLogin(e.target.value)} required autoComplete="username" autoCapitalize="none" spellCheck={false} />
       </label>
       <label>Password
         <input type="password" value={password} onChange={e => setPassword(e.target.value)} required autoComplete="current-password" />
@@ -49,62 +52,65 @@ export function Login() {
   );
 }
 
-/** Second factor: ask for the authenticator code, or enrol one (QR code) the first time. */
-export function Mfa({ onVerified, onSignOut }) {
-  const [factorId, setFactorId] = useState(null);
-  const [enroll, setEnroll] = useState(null);
-  const [code, setCode] = useState("");
+/** Setup link: choose a password, then sign in. Payments need no authenticator (ADR 0019). */
+export function Invite({ token, onDone }) {
+  const [who, setWho] = useState(null);
+  const [password, setPassword] = useState("");
+  const [again, setAgain] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [bad, setBad] = useState(false);
 
   useEffect(() => {
-    (async () => {
-      const { data, error } = await supabase.auth.mfa.listFactors();
-      if (error) return setError(error.message);
-      const verified = (data.totp || []).find(f => f.status === "verified");
-      if (verified) return setFactorId(verified.id);
-      for (const f of data.all || []) {
-        if (f.factor_type === "totp" && f.status !== "verified") await supabase.auth.mfa.unenroll({ factorId: f.id });
-      }
-      const res = await supabase.auth.mfa.enroll({ factorType: "totp", friendlyName: `Authenticator ${new Date().toISOString().slice(0, 10)}` });
-      if (res.error) return setError(res.error.message);
-      setFactorId(res.data.id);
-      setEnroll({ qr: res.data.totp.qr_code, secret: res.data.totp.secret });
-    })();
-  }, []);
+    usersApi("invite", { token }).then(setWho).catch(e => {
+      setError(e.message);
+      setBad(true);
+    });
+  }, [token]);
 
   async function submit(e) {
     e.preventDefault();
+    if (password !== again) return setError("The two passwords don't match.");
     setBusy(true);
     setError("");
-    const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId, code: code.trim() });
-    if (error) {
-      setError(error.message);
+    try {
+      const { email } = await usersApi("accept", { token, password });
+      await supabase.auth.signOut({ scope: "local" }); // someone else may be signed in on this device
+      const { error } = await supabase.auth.signInWithPassword({ email, password });
+      if (error) throw error;
+      onDone();
+    } catch (err) {
+      setError(err.message);
       setBusy(false);
-      return;
     }
-    await supabase.auth.refreshSession();
-    setBusy(false);
-    onVerified();
   }
 
+  if (bad) {
+    return (
+      <Card onSubmit={e => { e.preventDefault(); onDone(); }}>
+        <h1>Setup link</h1>
+        <div className="error" role="alert">{error}</div>
+        <button className="btn primary full">Go to sign in</button>
+      </Card>
+    );
+  }
   return (
     <Card onSubmit={submit}>
-      <h1>{enroll ? "Set up two-step login" : "Two-step login"}</h1>
-      <p>{enroll ? "Scan this QR code with your authenticator app, then enter the 6-digit code." : "Enter the 6-digit code from your authenticator app."}</p>
-      {enroll && (
-        <div className="mfa-enroll">
-          <img src={enroll.qr} alt="QR code" />
-          <small>Can't scan? Enter this key: <code>{enroll.secret}</code></small>
-        </div>
-      )}
-      <label>6-digit code
-        <input inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code}
-          onChange={e => setCode(e.target.value.replace(/\D/g, ""))} required autoFocus />
+      <h1>{who ? `Welcome, ${who.name}` : "Welcome"}</h1>
+      <p>Choose a password only you know.</p>
+      <label>Your user ID
+        <input value={who?.login || ""} readOnly autoComplete="username" />
+        <small className="hint">Write this down. You'll use it to sign in.</small>
       </label>
-      {error && <div className="error">{error}</div>}
-      <button className="btn primary full" disabled={busy || !factorId}>Verify</button>
-      <button type="button" className="link-button" onClick={onSignOut}>Sign out</button>
+      <label>Password
+        <input type="password" value={password} onChange={e => setPassword(e.target.value)} required minLength={12} autoComplete="new-password" />
+        <small className="hint">At least 12 characters. A few random words work well.</small>
+      </label>
+      <label>Password again
+        <input type="password" value={again} onChange={e => setAgain(e.target.value)} required autoComplete="new-password" />
+      </label>
+      {error && <div className="error" role="alert">{error}</div>}
+      <button className="btn primary full" disabled={busy || !who}>{busy ? "Saving…" : "Save and sign in"}</button>
     </Card>
   );
 }

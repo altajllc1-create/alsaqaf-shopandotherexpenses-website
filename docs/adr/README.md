@@ -21,6 +21,9 @@ ADRs are immutable once accepted; a change of mind is a new ADR that supersedes 
 | 0014 | [Bilingual Arabic/English with RTL via logical CSS](0014-i18n-rtl.md) | Accepted |
 | 0015 | [Authentication: Supabase Auth with mandatory TOTP (AAL2)](0015-auth.md) | Accepted |
 | 0016 | [Self-approval is a tenant setting (allowed for now)](0016-self-approval-setting.md) | Accepted |
+| 0017 | [Expense approvals are optional and off for now](0017-optional-approvals.md) | Accepted |
+| 0018 | [Payments users: internal identities, setup links, per-person permissions](0018-payroll-users.md) | Accepted |
+| 0019 | [The payments website signs in with a password only](0019-payments-password-only.md) | Accepted |
 
 ## Deviations from the original build prompt
 

@@ -21,16 +21,9 @@ export const supabase = configError ? null : createClient(url, anon);
 
 /** Table in schema `pay` (RLS-filtered to the signed-in company). */
 export const pay = table => supabase.schema("pay").from(table);
-export const fleet = table => supabase.schema("fleet").from(table);
 
 export async function run(query) {
   const { data, error } = await query;
-  if (error) throw new Error(friendly(error));
-  return data;
-}
-
-export async function apiRpc(name, args = {}) {
-  const { data, error } = await supabase.schema("api").rpc(name, args);
   if (error) throw new Error(friendly(error));
   return data;
 }
@@ -39,6 +32,22 @@ export async function payRpc(name, args = {}) {
   const { data, error } = await supabase.schema("pay").rpc(name, args);
   if (error) throw new Error(friendly(error));
   return data;
+}
+
+// Supabase allows one account per email, so people who share the company email sign in with a user ID. It maps
+// to an internal address on a reserved domain (same in supabase/functions/payroll-users).
+const USER_DOMAIN = "users.alsaqqaf.invalid";
+export const loginEmail = login => {
+  const s = login.trim();
+  return s.includes("@") ? s : `${s.toLowerCase()}@${USER_DOMAIN}`;
+};
+
+/** User management and setup links (Edge Function payroll-users). */
+export async function usersApi(action, args = {}) {
+  const { data, error } = await supabase.functions.invoke("payroll-users", { body: { action, ...args } });
+  if (!error) return data;
+  const body = await error.context?.json?.().catch(() => null);
+  throw new Error(body?.error || "The user service couldn't be reached. Please try again.");
 }
 
 function friendly(error) {

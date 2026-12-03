@@ -1,10 +1,10 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  CalendarDays, Check, Pencil, ChevronLeft, ChevronRight, CircleAlert, FileSpreadsheet, FileText, Loader2, Plus, Printer, Search,
+  CalendarDays, Check, Pencil, ChevronLeft, ChevronRight, CircleAlert, FileSpreadsheet, FileText, Loader2, Lock, Plus, Printer, Search,
   Trash2, UserPlus
 } from "lucide-react";
 import {
-  addDays, computeLine, computeStaff, fleet, fmtDay, fmtWeek, calculator, isStaff, money, parseAmount, pay, payRpc, pctLabel,
+  addDays, computeLine, computeStaff, fmtDay, fmtWeek, calculator, isStaff, money, parseAmount, pay, payRpc, pctLabel,
   receiptInfo, RECEIPT_STATUS, run, sortCompanies, sortLines, STAFF_COLUMNS, STATUS, statusFor, statusInfo, sumRows, todayIso,
   visibleColumns, weekStartFor, FORMULA_STEPS
 } from "./lib.js";
@@ -288,7 +288,6 @@ export function DriverForm({ companies, defaultCompany, driver, fleetDrivers, on
 // ------------------------------------------------------------- the sheet
 
 export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart, setWeekStart, goSettings }) {
-  const manage = can("payroll.manage");
   const dow = settings?.week_start_dow ?? 0;
   const today = todayIso();
   const thisWeek = weekStartFor(today, dow);
@@ -322,7 +321,7 @@ export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart,
   };
 
   const fleetDrivers = useLoad(async () => (can("fleet.read")
-    ? run(fleet("driver_list").select("id, name, unit_number, active").order("name")) : []), []);
+    ? run(pay("fleet_driver").select("id, name, unit_number, active").order("name")) : []), []);
 
   const [q, setQ] = useState("");
   const [companyFilter, setCompanyFilter] = useState("");
@@ -339,6 +338,13 @@ export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart,
   const columns = visibleColumns(settings, calc.manualDriverPayment);
   const companyById = useMemo(() => Object.fromEntries(companies.map(c => [c.id, c])), [companies]);
   const editableWeek = week && week.week_end >= today;
+  // Weeks that ended more than 7 days ago need their own permission (same rule as pay.week_is_open).
+  const pastLocked = addDays(weekStart, 13) < today && !can("payroll.history_manage");
+  const mayEdit = can("payroll.edit") && !pastLocked;
+  const mayNote = can("payroll.notes") && !pastLocked;
+  const mayPct = can("payroll.pct");
+  const mayDrivers = can("payroll.companies") && !pastLocked;
+  const mayDelete = can("payroll.history_manage");
 
   // filtering
   const needle = q.trim().toLowerCase();
@@ -371,7 +377,7 @@ export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart,
   const receivedTotal = receipts.reduce((s, r) => s + (Number(r.amount) || 0), 0);
   const notReceived = receiptCompanies.filter(c => (receipts.find(r => r.company_id === c.id)?.status || "not_received") !== "received").length;
   useEffect(() => {
-    if (!week || !manage) return;
+    if (!week || !can("payroll.edit")) return;
     const need = receiptCompanies.filter(c => !receipts.some(r => r.company_id === c.id));
     if (!need.length) return;
     run(pay("company_receipt").upsert(need.map(c => ({ week_id: week.id, company_id: c.id })), { onConflict: "week_id,company_id", ignoreDuplicates: true }))
@@ -392,7 +398,7 @@ export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart,
   // This week's sheet is created automatically the first time it's opened.
   const autoCreated = useRef("");
   useEffect(() => {
-    if (!manage || data.loading || !data.data || data.data.weekStart !== weekStart || data.data.week) return;
+    if (!mayEdit || data.loading || !data.data || data.data.weekStart !== weekStart || data.data.week) return;
     if (weekStart !== thisWeek || autoCreated.current === weekStart) return;
     autoCreated.current = weekStart;
     createWeek();
@@ -425,7 +431,7 @@ export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart,
   }
 
   async function commitDriver(line) {
-    if (!editableWeek || !manage) return;
+    if (!editableWeek || !mayDrivers) return;
     const d = drivers.find(x => x.id === line.driver_id);
     if (!d) return;
     const name = (line.driver_name || "").trim(), truck = (line.truck_number || "").trim() || null;
@@ -551,14 +557,14 @@ export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart,
                             Percentage: <b>{p === "%" ? "mixed" : p}</b>
                             {p !== next && p !== "%" && <small className="no-print"> (new weeks {next})</small>}
                             {paidNote && <small className="no-print"> · {paidNote}</small>}
-                            {manage && <button className="chip pct-edit no-print" onClick={() => setEditingPct(company.id)}
+                            {mayPct && <button className="chip pct-edit no-print" onClick={() => setEditingPct(company.id)}
                               aria-label={`Edit ${company.name} percentage`}><Pencil /> Edit</button>}
                           </span>
                         );
                       })()}
                       <span className="company-meta">{gl.length} {staff ? (gl.length === 1 ? "person" : "people") : (gl.length === 1 ? "driver" : "drivers")}</span>
                       <span className="company-actions no-print">
-                        {manage && company.active && <button className="chip" onClick={() => setAdding(company.id)}><Plus /> {staff ? "Person" : "Driver"}</button>}
+                        {mayDrivers && company.active && <button className="chip" onClick={() => setAdding(company.id)}><Plus /> {staff ? "Person" : "Driver"}</button>}
                         {gl.length > 0 && <button className="chip" onClick={() => doExport("xlsx", company)} disabled={!!busy}><FileSpreadsheet /> Excel</button>}
                         {gl.length > 0 && <button className="chip" onClick={() => doExport("pdf", company)} disabled={!!busy}><FileText /> PDF</button>}
                       </span>
@@ -572,7 +578,7 @@ export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart,
                   <th className="no-print" aria-label="Actions" />
                 </tr>
                 {gl.length === 0 && (
-                  <tr><td colSpan={span} className="empty-row">{staff ? "No office staff yet" : "No drivers in this company yet"}{manage ? ` — use “+ ${staff ? "Person" : "Driver"}” above.` : "."}</td></tr>
+                  <tr><td colSpan={span} className="empty-row">{staff ? "No office staff yet" : "No drivers in this company yet"}{mayDrivers ? ` — use “+ ${staff ? "Person" : "Driver"}” above.` : "."}</td></tr>
                 )}
                 {gl.map((l, i) => {
                   const c = comp[i];
@@ -582,7 +588,7 @@ export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart,
                     <tr key={l.id} className={`line ${tone}`}>
                       {cols.map(col => {
                         const cls = `k-${col.kind} c-${col.key}`;
-                        const dis = !manage;
+                        const dis = !(col.kind === "text" ? mayDrivers : col.kind === "pct" ? mayPct && !pastLocked : col.kind === "notes" ? mayNote : mayEdit);
                         switch (col.kind) {
                           case "text":
                             return (
@@ -634,7 +640,7 @@ export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart,
                         }
                       })}
                       <td className="row-actions no-print">
-                        {manage && isEmpty(l) && (
+                        {(mayDelete || mayDrivers) && isEmpty(l) && (
                           <button className="icon-btn tiny danger" title="Remove from this week" aria-label={`Remove ${l.driver_name} from this week`}
                             onClick={() => setRemoving(l)}><Trash2 /></button>
                         )}
@@ -727,12 +733,15 @@ export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart,
           <CalendarDays className="big" />
           <h2>No payment sheet for {fmtWeek(weekStart)} yet</h2>
           <p>Creating it copies your companies, drivers and office staff ({drivers.filter(d => d.active).length} rows). All payment numbers start blank; earlier weeks stay as they are. The current week is created automatically.</p>
-          {manage ? (
+          {mayEdit ? (
             <button className="btn primary" onClick={createWeek} disabled={create.busy}><Plus /> Create weekly payment sheet</button>
-          ) : <p className="muted">Ask someone with payroll access to create it.</p>}
+          ) : <p className="muted">{!can("payroll.history") && addDays(weekStart, 13) < today ? "Your account can't view previous weeks." : "Your account can't create this sheet. Ask an administrator."}</p>}
         </div>
       ) : (
         <>
+          {pastLocked && can("payroll.edit") && (
+            <div className="notice no-print"><Lock /><span>This is a previous week, so it's view only for your account.</span></div>
+          )}
           <div className="cards">
             {cards.map(([label, value, note, tone]) => (
               <div key={label} className={`card ${tone || ""}`}>
@@ -760,7 +769,7 @@ export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart,
             <span className="count">{shown.length} of {lines.length} drivers</span>
           </div>
 
-          {manage && missing.length > 0 && (
+          {mayDrivers && missing.length > 0 && (
             <div className="notice no-print">
               <UserPlus />
               <span>{missing.length} active driver{missing.length === 1 ? " isn't" : "s aren't"} on this week's sheet: {missing.slice(0, 4).map(d => d.name).join(", ")}{missing.length > 4 ? "…" : ""}</span>
@@ -789,7 +798,7 @@ export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart,
                   {receiptCompanies.map((c, i) => {
                     const rc = receipts.find(r => r.company_id === c.id);
                     const [, label, tone] = receiptInfo(rc?.status);
-                    const dis = !manage || !rc;
+                    const dis = !mayEdit || !rc;
                     const r = 5000 + i;
                     return (
                       <tr key={c.id} className={`line ${tone}`}>
@@ -810,7 +819,7 @@ export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart,
                             aria-label={`Date received, ${c.name}`} onChange={e => patchReceipt(rc, { received_date: e.target.value || null })} />
                         </td>
                         <td>
-                          <TextInput value={rc?.notes} disabled={dis} r={r} c="r_notes" label={`Note, ${c.name}`} onChange={v => patchReceipt(rc, { notes: v || null })} />
+                          <TextInput value={rc?.notes} disabled={!mayNote || !rc} r={r} c="r_notes" label={`Note, ${c.name}`} onChange={v => patchReceipt(rc, { notes: v || null })} />
                         </td>
                       </tr>
                     );
@@ -835,7 +844,7 @@ export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart,
               })}
               {can("payroll.settings") && <> <button className="link" onClick={goSettings}>Change formulas</button></>}
             </p>
-            {manage && allEmpty && (
+            {mayDelete && allEmpty && (
               <button className="btn ghost-danger small" onClick={() => setDeletingWeek(true)}><Trash2 /> Delete this empty sheet</button>
             )}
           </div>

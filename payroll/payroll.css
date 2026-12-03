@@ -291,3 +291,18 @@ code.var { color: var(--accent); font-size: 11.5px; font-weight: 400; }
   .receipts, .section-gap > .sheet-wrap { display: block; }
   .pay-sheet.staff, .receipts table.pay-sheet { width: auto; }
 }
+
+/* users and audit log */
+table.list td .sub { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
+table.list .linked svg { width: 15px; height: 15px; }
+table.list.audit td { vertical-align: top; }
+table.list.audit td.wrap { white-space: normal; min-width: 180px; overflow-wrap: anywhere; }
+.perm-toggle { align-self: flex-start; }
+.perm-list { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--line); border-radius: 8px; }
+.form .perm-list label.check-label { margin: 0; align-items: start; }
+.perm-list span { display: grid; gap: 2px; }
+.perm-list small { color: var(--muted); font-size: 12.5px; }
+.load-more { display: flex; justify-content: center; margin: 16px 0; }
+.login-card .step { color: var(--muted); font-size: 12.5px; font-weight: 500; }
+.mfa-enroll a { color: var(--accent); }
+.mfa-enroll img { width: 230px; height: 230px; }

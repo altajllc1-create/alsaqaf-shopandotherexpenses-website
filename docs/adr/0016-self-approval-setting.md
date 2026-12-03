@@ -1,6 +1,6 @@
 # ADR 0016 — Self-approval is a tenant setting (allowed for now)
 
-- Status: Accepted (owner decision 2026-11-26)
+- Status: Accepted (owner decision 2026-11-26); amended by ADR 0017
 - Date: 2026-11-26
 
 ## Context
