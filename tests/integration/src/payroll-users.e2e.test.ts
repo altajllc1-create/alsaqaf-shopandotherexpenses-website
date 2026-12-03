@@ -154,15 +154,15 @@ describe.skipIf(!URL_)("payroll users (end to end)", () => {
     await users("remove", { user_id: e.body.user_id }, owner);
   }, 30000);
 
-  it("payments take a password alone (ADR 0019); Expenses, Fleet and the api still need the authenticator", async () => {
+  it("every website takes a password alone (ADRs 0019, 0020)", async () => {
     const t = (await login(mail("e2e.admin"), PW)).body.access_token;
     expect((await rows("line?select=id", t)).body.length).toBeGreaterThan(0);
     expect((await rpc("my_account", {}, t)).body).toMatchObject({ username: "e2e.admin" });
     expect((await rpc("my_context", {}, t)).body).toMatchObject({ tenant: { id: expect.any(String) } });
     const o = (await login("owner@alsaqaf.test", "local-dev-password-1")).body.access_token;
-    expect((await rpc("my_context", {}, o, "api")).body).toMatchObject({ tenant: null });
+    expect((await rpc("my_context", {}, o, "api")).body).toMatchObject({ tenant: { id: expect.any(String) } });
     expect((await rpc("my_context", {}, owner, "api")).body).toMatchObject({ tenant: { id: expect.any(String) } });
-    expect((await rows("driver_list?select=id", o, "fleet")).body).toEqual([]);
+    expect((await rows("driver_list?select=id", o, "fleet")).body).toEqual((await rows("driver_list?select=id", owner, "fleet")).body);
     expect((await rows("fleet_driver?select=id", o)).body).toEqual((await rows("fleet_driver?select=id", owner)).body);
     expect(Object.keys((await rows("fleet_driver?limit=1", owner)).body[0] ?? { id: 1, name: 1, unit_number: 1, active: 1 }).sort()).toEqual(["active", "id", "name", "unit_number"]);
     expect((await login(mail("e2e.admin"), "wrong password 123")).status).toBe(400);

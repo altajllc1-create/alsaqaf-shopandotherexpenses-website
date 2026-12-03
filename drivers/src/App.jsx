@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { Banknote, ExternalLink, LayoutDashboard, Link2, LogOut, Menu, ReceiptText, Truck, Users, X } from "lucide-react";
 import { apiRpc, configError, fleetRpc, supabase } from "./lib.js";
-import { Login, Mfa } from "./Auth.jsx";
+import { Login } from "./Auth.jsx";
 import { Drivers } from "./Drivers.jsx";
 import { Trucks } from "./Trucks.jsx";
 import { HiringLinks } from "./Links.jsx";
@@ -56,12 +56,7 @@ export default function App() {
   const evaluate = useCallback(async s => {
     setSession(s);
     if (!s) return setPhase("login");
-    const { data, error } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-    if (error) {
-      setError(error.message);
-      return setPhase("login");
-    }
-    setPhase(data.currentLevel === "aal2" ? "context" : "mfa");
+    setPhase("context"); // password only, no authenticator code (ADR 0020)
   }, []);
 
   useEffect(() => {
@@ -108,7 +103,6 @@ export default function App() {
   if (configError) return <div className="center-screen"><div className="error">{configError}</div></div>;
   if (phase === "loading" || phase === "context") return <div className="center-screen loading">Loading…</div>;
   if (phase === "login") return <Login />;
-  if (phase === "mfa") return <Mfa onVerified={() => setPhase("context")} onSignOut={signOut} />;
   if (phase === "denied") {
     return (
       <div className="center-screen">

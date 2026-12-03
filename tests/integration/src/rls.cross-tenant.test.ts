@@ -57,14 +57,17 @@ describe("tenant isolation (RLS)", () => {
     });
   });
 
-  it("AC-1.1.c: a password-only (aal1) session sees nothing", async () => {
+  it("AC-1.1.c: password only (ADR 0020) sees its own company; a token without an assurance level sees nothing", async () => {
     await inRollbackTx(async (client) => {
       const { a, alice } = await twoTenantsWithAlice(client);
 
       await actAs(client, { sub: alice.userId, tenant_id: a.tenantId, aal: "aal1", role: "authenticated" });
-      const { rows } = await client.query("SELECT 1 FROM app.branch");
+      const own = await client.query("SELECT tenant_id FROM app.branch");
+      expect(own.rows.length).toBeGreaterThan(0);
+      expect(new Set(own.rows.map(r => r.tenant_id))).toEqual(new Set([a.tenantId]));
 
-      expect(rows).toHaveLength(0);
+      await actAs(client, { sub: alice.userId, tenant_id: a.tenantId, role: "authenticated" } as never);
+      expect((await client.query("SELECT 1 FROM app.branch")).rows).toHaveLength(0);
     });
   });
 

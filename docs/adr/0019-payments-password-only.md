@@ -1,6 +1,6 @@
 # ADR 0019 — The payments website signs in with a password only
 
-- Status: Accepted (owner decision 2026-12-02)
+- Status: Superseded by ADR 0020 (owner decision 2026-12-02)
 - Date: 2026-12-02
 - Amends: ADR 0015 (mandatory TOTP) and ADR 0018 (setup links), for the payments website only
 
