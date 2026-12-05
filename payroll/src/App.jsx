@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Building2, ClipboardList, ExternalLink, History as HistoryIcon, LogOut, Menu, ReceiptText, Settings as SettingsIcon, Sheet as SheetIcon, Truck, Users as UsersIcon, X } from "lucide-react";
+import { BarChart3, Building2, ClipboardList, FileCheck2, FileSpreadsheet, ExternalLink, History as HistoryIcon, LogOut, Menu, ReceiptText, Settings as SettingsIcon, Sheet as SheetIcon, Truck, Users as UsersIcon, X } from "lucide-react";
 import { configError, pay, payRpc, run, supabase, todayIso, weekStartFor } from "./lib.js";
 import { Invite, Login } from "./Auth.jsx";
 import { Sheet } from "./Sheet.jsx";
@@ -8,12 +8,18 @@ import { Companies } from "./Companies.jsx";
 import { Settings } from "./Settings.jsx";
 import { Users } from "./Users.jsx";
 import { AuditLog } from "./AuditLog.jsx";
+import { ImportReview } from "./ImportReview.jsx";
+import { TaxCenter } from "./TaxCenter.jsx";
+import { Reports } from "./Reports.jsx";
 import { ErrorNote, useLoad } from "./ui.jsx";
 
 const NAV = [
   ["sheet", "Weekly Payments", SheetIcon],
-  ["history", "History", HistoryIcon],
-  ["companies", "Companies & Drivers", Building2],
+  ["history", "Historical Payments", HistoryIcon, "payroll.history"],
+  ["companies", "Drivers & Companies", Building2],
+  ["tax", "Year-End Tax Center", FileCheck2, "payroll.tax"],
+  ["reports", "Reports & Exports", BarChart3, "payroll.history"],
+  ["import", "Import Review", FileSpreadsheet, "payroll.import"],
   ["settings", "Settings", SettingsIcon],
   ["users", "User Management", UsersIcon, "payroll.users"],
   ["audit", "Audit Log", ClipboardList, "payroll.audit"]
@@ -113,6 +119,9 @@ function Workspace({ ctx, account, session, signOut }) {
             {page === "sheet" && <Sheet {...props} weekStart={week} setWeekStart={setWeekStart} goSettings={() => go("settings")} />}
             {page === "history" && <History companies={props.companies} openWeek={w => { setWeekStart(w); go("sheet"); }} />}
             {page === "companies" && <Companies {...props} />}
+            {page === "tax" && can("payroll.tax") && <TaxCenter companies={props.companies} drivers={props.drivers} can={can} />}
+            {page === "reports" && can("payroll.history") && <Reports companies={props.companies} can={can} />}
+            {page === "import" && can("payroll.import") && <ImportReview companies={props.companies} drivers={props.drivers} can={can} reloadOrg={org.reload} />}
             {page === "settings" && <Settings {...props} />}
             {page === "users" && can("payroll.users") && <Users myPermissions={perms} />}
             {page === "audit" && can("payroll.audit") && <AuditLog />}

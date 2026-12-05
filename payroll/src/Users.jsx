@@ -14,7 +14,11 @@ export const PERMISSIONS = [
   ["payroll.history_manage", "Manage payment history", "Edit weeks that ended more than 7 days ago, and delete sheets and rows."],
   ["payroll.settings", "Change settings and formulas", ""],
   ["payroll.users", "Manage users", "Add, change and remove people."],
-  ["payroll.audit", "View the audit log", ""]
+  ["payroll.audit", "View the audit log", ""],
+  ["payroll.import", "Review historical imports", "See the Import Review page and approve or leave out imported records. Finalizing also needs Manage payment history."],
+  ["payroll.tax", "Year-End Tax Center", "Contractor tax profiles, W-9s and preparing 1099s. Shows only the last 4 digits of tax IDs."],
+  ["payroll.tax_reveal", "See full tax IDs", "Show a complete SSN or EIN. Each time is written to the audit log with a reason."],
+  ["payroll.tax_finalize", "Finalize 1099s", "Lock reviewed forms and record delivery and IRS filing."]
 ];
 export const LEVELS = {
   administrator: { label: "Administrator", help: "Full access to everything, including users.", keys: PERMISSIONS.map(p => p[0]) },

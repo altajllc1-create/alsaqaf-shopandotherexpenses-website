@@ -1,7 +1,7 @@
 // Excel and PDF reports for a weekly sheet. The libraries load only when someone exports.
 import {
   computeLine, computeStaff, download, fmtShort, fmtWeek, isStaff, money, pctLabel, receiptInfo, sortCompanies, sortLines,
-  STAFF_COLUMNS, statusInfo, sumRows
+  STAFF_COLUMNS, statusInfo, sumRows, methodLabel
 } from "./lib.js";
 
 const BRAND = "ALSAQQAF LOGISTICS LLC";
@@ -15,6 +15,7 @@ function cellValue(col, line, c) {
     case "text": case "notes": return line[col.key] || "";
     case "date": return line[col.key] ? fmtShort(line[col.key]) : "";
     case "status": return statusInfo(line.status)[1];
+    case "method": return methodLabel(line.paid_method);
     case "pct": return `${+Number(line.pct).toFixed(3)}%`;
     case "count": return c.blocks || "";
     default: return c[col.key] || null; // leave empty amounts blank
