@@ -123,8 +123,9 @@ export function ImportReview({ companies, drivers, can, reloadOrg }) {
       </div>
 
       {tab === "attention" && collisions.length > 0 && (
-        <div className="notice warn"><div><b>Same person twice in one week ({collisions.length}).</b> These rows go to the same website person in the same week. The website keeps one line per person per week and will not add them together for you: match one row to a different person on the Drivers tab, or leave one out with a reason.
-          <ul>{collisions.map(c => <li key={c.key}>{fmtWeek(c.week)}: {c.rows.map(r => `${r.source_name} (${r.source_ref}, paid ${money(num(r.v.paid) || 0)})`).join(" and ")}</li>)}</ul></div></div>
+        <div className="notice warn"><div><b>Same person twice in one week ({collisions.length}).</b> These rows go to the same website person in the same week. The website keeps one line per person per week. If it is the same person, combine them into one line (amounts are added, both originals kept). Otherwise match one row to a different person on the Drivers tab, or leave one out with a reason.
+          <ul>{collisions.map(c => <li key={c.key}>{fmtWeek(c.week)}: {c.rows.map(r => `${r.source_name} (${r.source_ref}, paid ${money(num(r.v.paid) || 0)})`).join(" and ")}
+            {open && <> <button className="btn small" disabled={act.busy} onClick={() => act.run(async () => { await payRpc("import_combine", { p_batch: d.batch.id, p_rows: c.rows.map(r => r.id), p_note: "Same person, combine into one line" }); h.reload(); })}>Combine into one line</button></>}</li>)}</ul></div></div>
       )}
       {tab === "attention" && <Attention lines={lines} open={open} decide={decide} busy={act.busy} />}
       {tab === "weeks" && <Weeks rows={d.rows} open={open} batch={d.batch} decide={decide} reload={h.reload} />}
@@ -154,7 +155,7 @@ function sameWeekCollisions(lines, cmap, dmap) {
   };
   const g = {};
   for (const r of lines) if (r.week_start && r.decision !== "excluded") { const t = target(r); if (t) (g[r.week_start + "#" + t] ||= []).push(r); }
-  return Object.entries(g).filter(([, rs]) => rs.length > 1).map(([key, rs]) => ({ key, week: rs[0].week_start, rows: rs }));
+  return Object.entries(g).filter(([, rs]) => rs.length > 1 && !(rs[0].combine_group && rs.every(r => r.combine_group === rs[0].combine_group))).map(([key, rs]) => ({ key, week: rs[0].week_start, rows: rs }));
 }
 
 function Card({ label, value, note, tone = "" }) {
@@ -232,7 +233,7 @@ export function RowTable({ rows, open, decide, busy, compact }) {
                   <td>{r.v.status || <span className="muted">blank</span>}</td>
                   <td className="muted">{r.v.note}{r.v.receipt_evidence && <div>Panel: {r.v.receipt_evidence}</div>}</td>
                   <td>{r.flags.map(f => <span key={f} className={`pill ${isBlocking(f) ? "red" : "yellow"}`} title={FLAG_INFO[f]?.[1]}>{flagLabel(f)}</span>)}</td>
-                  <td><span className={`pill ${dt}`}>{dl}</span>{r.decision_note && <div className="muted">{r.decision_note}</div>}{r.line_id && <div className="muted">In website</div>}</td>
+                  <td><span className={`pill ${dt}`}>{dl}</span>{r.combine_group && <span className="pill gray" title="Added together with another record of the same person and week">Combined</span>}{r.decision_note && <div className="muted">{r.decision_note}</div>}{r.line_id && <div className="muted">In website</div>}</td>
                 </tr>
               );
             })}
@@ -466,7 +467,7 @@ function Reconcile({ rec, rows }) {
               <td className="r">{money(t("imported_paid"))}</td><td /></tr></tfoot>
           </table>
         </div>
-        <p className="hint">"Difference" compares what is in the website with what you approved. Every record of the original is counted once: approved, left out (with your reason) or pending.</p>
+        <p className="hint">Records combined into one line count as two records but one website line. "Difference" compares what is in the website with what you approved. Every record of the original is counted once: approved, left out (with your reason) or pending.</p>
       </div>
       <div className="panel flush">
         <h3 className="panel-title">Each week's totals row in the original vs the sum of its lines</h3>

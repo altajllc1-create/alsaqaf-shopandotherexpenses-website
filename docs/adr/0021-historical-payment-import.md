@@ -38,3 +38,12 @@ duplicated, guessed or wrongly assigned, and that nothing be finalized without t
 - A trial finalize on a local copy (rolled back) balanced to the cent:
   - source $1,222,778.81 = imported $1,193,228.81 + left out $29,550.00
   - 831 rows = 812 imported + 19 left out
+
+## Amendment (2026-12-04): combining rows
+The owner decided that two source rows for the same person in the same week (for example "Zemam Yahya" $800
+and "Zemam" $500, Nov 8-14) are one payment line. Someone with `payroll.import` can now mark such rows to be
+combined (`pay.import_combine`, a reason is required). Finalize then adds their amounts into one line and keeps
+both originals in `source_values.combined`. Rows not marked this way are still refused. The reconciliation
+counts each website line once (`website_lines`), so combined amounts are never counted twice.
+Migrations: `20261204120000_import_source_upload.sql` (attach the original file from the page) and
+`20261204130000_import_combine.sql`.
