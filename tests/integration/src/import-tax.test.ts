@@ -116,6 +116,29 @@ describe("historical import", () => {
     });
   });
 
+  it("combines two rows of one person in one week only when chosen, and reconciles the line once", async () => {
+    await inRollbackTx(async (client) => {
+      const co = await company(client);
+      const c = await one<{ id: string }>(client, "SELECT id FROM pay.company WHERE tenant_id = $1", [co.tenantId]);
+      const batch = await stage(client, co.tenantId, c.id, "2026-01-18");
+      await client.query("UPDATE pay.import_row SET week_start = '2026-01-18' WHERE batch_id = $1", [batch]);
+      await co.asOwner();
+      const rows = (await client.query<{ id: string }>("SELECT id FROM pay.import_row WHERE batch_id = $1", [batch])).rows.map(r => r.id);
+      expect(await errorCodeOf(client, "SELECT pay.import_combine($1, $2, '')", [batch, rows])).toBe("22023"); // needs a reason
+      await client.query("SELECT pay.import_combine($1, $2, 'same person')", [batch, rows]);
+      await client.query("SELECT pay.import_decide($1, $2, 'approved')", [batch, rows]);
+      await client.query("SELECT pay.import_map_company($1, 'Old Co', $2, null)", [batch, c.id]);
+      await client.query("SELECT pay.import_map_driver($1, 'Old Co', 'Hmza Yahia', null, 'Hamza Yahya', '007')", [batch]);
+      const res = await one<{ r: Record<string, number> }>(client, "SELECT pay.import_finalize($1) AS r", [batch]);
+      expect(res.r).toMatchObject({ lines_created: 1, lines_combined: 1 });
+      const l = await one<{ paid_amount: string; load_pay: string; n: number }>(client,
+        "SELECT paid_amount, load_pay, jsonb_array_length(source_values->'combined') AS n FROM pay.line WHERE import_row_id IS NOT NULL");
+      expect(l).toEqual({ paid_amount: "3500.00", load_pay: "8000.00", n: 2 });
+      const rec = await one<{ r: Array<Record<string, unknown>> }>(client, "SELECT pay.import_reconciliation($1) AS r", [batch]);
+      expect(rec.r[0]).toMatchObject({ source_rows: 2, imported_rows: 2, website_lines: 1, source_paid: 3500, imported_paid: 3500 });
+    });
+  });
+
   it("attaches the original file once, only from the batch's own folder", async () => {
     await inRollbackTx(async (client) => {
       const co = await company(client);
