@@ -6,7 +6,7 @@ import {
 import {
   addDays, computeLine, computeStaff, fmtDay, fmtWeek, calculator, isStaff, money, parseAmount, pay, payRpc, pctLabel,
   receiptInfo, RECEIPT_STATUS, run, sortCompanies, sortLines, STAFF_COLUMNS, STATUS, statusFor, statusInfo, sumRows, todayIso,
-  visibleColumns, weekStartFor, FORMULA_STEPS
+  visibleColumns, weekStartFor, FORMULA_STEPS, PAID_METHODS, methodLabel
 } from "./lib.js";
 import { Confirm, ErrorNote, Modal, useAction, useLoad } from "./ui.jsx";
 import { exportExcel, exportPdf } from "./exporters.js";
@@ -618,6 +618,17 @@ export function Sheet({ can, settings, companies, drivers, reloadOrg, weekStart,
                               <td key={col.key} className={cls}>
                                 <input type="date" className="cell-input date" value={l.paid_date || ""} disabled={dis} data-r={r} data-c={col.key}
                                   aria-label={`Date paid, ${l.driver_name}`} onChange={e => patchLine(l, { paid_date: e.target.value || null })} />
+                              </td>
+                            );
+                          case "method":
+                            return (
+                              <td key={col.key} className={cls}>
+                                <select className="cell-input method" value={l.paid_method || ""} disabled={dis} data-r={r} data-c={col.key}
+                                  aria-label={`Paid by, ${l.driver_name}`} onChange={e => patchLine(l, { paid_method: e.target.value || null })}>
+                                  <option value="">–</option>
+                                  {PAID_METHODS.map(([v, lab]) => <option key={v} value={v}>{lab}</option>)}
+                                </select>
+                                <span className="print-only">{methodLabel(l.paid_method)}</span>
                               </td>
                             );
                           case "status":

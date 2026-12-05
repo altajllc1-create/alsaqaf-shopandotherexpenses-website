@@ -317,6 +317,7 @@ export const COLUMNS = [
   { key: "paid_amount", label: "Driver Payment", kind: "money" },
   { key: "status", label: "Status", kind: "status", fixed: true },
   { key: "paid_date", label: "Date Paid", kind: "date" },
+  { key: "paid_method", label: "Paid by", kind: "method" },
   { key: "owed", label: "Still Owed", kind: "calc" },
   { key: "notes", label: "Note", kind: "notes" }
 ];
@@ -328,6 +329,7 @@ export const STAFF_COLUMNS = [
   { key: "paid_amount", label: "Paid", kind: "money" },
   { key: "status", label: "Status", kind: "status" },
   { key: "paid_date", label: "Date Paid", kind: "date" },
+  { key: "paid_method", label: "Paid by", kind: "method" },
   { key: "owed", label: "Still Owed", kind: "calc" },
   { key: "notes", label: "Note", kind: "notes" }
 ];
@@ -338,6 +340,13 @@ export function computeStaff(line) {
   const z = { blocks: 0, load_pay: 0, pct: 0, pct_amount: 0, fuel: 0, deduction: 0, tolls: 0, credit: 0, total: 0, net: 0 };
   return { ...z, driver_payment: dp, paid, paid_amount: paid, owed: round2(dp - paid) };
 }
+
+// How a payment was made. Card and payment-app payments are reported on 1099-K by that company, not on 1099-NEC.
+export const PAID_METHODS = [
+  ["cash", "Cash"], ["check", "Check"], ["ach", "Bank transfer (ACH)"], ["zelle", "Zelle"], ["wire", "Wire"],
+  ["card", "Card"], ["payment_app", "Payment app (PayPal, Venmo…)"], ["other", "Other"]
+];
+export const methodLabel = v => PAID_METHODS.find(m => m[0] === v)?.[1] || "";
 
 export const RECEIPT_STATUS = [
   ["not_received", "Not Received", "red"],

@@ -306,3 +306,27 @@ table.list.audit td.wrap { white-space: normal; min-width: 180px; overflow-wrap:
 .login-card .step { color: var(--muted); font-size: 12.5px; font-weight: 500; }
 .mfa-enroll a { color: var(--accent); }
 .mfa-enroll img { width: 230px; height: 230px; }
+
+/* ------------------------------------------------ import review, tax center, reports */
+.pill.yellow { background: var(--yellow-bg); color: var(--yellow); }
+.pill.gray { background: var(--gray-bg); color: var(--gray); }
+.pill + .pill { margin-left: 4px; }
+td .pill { margin: 1px 4px 1px 0; }
+.card.bad .card-value { color: var(--red); }
+.card.good .card-value { color: var(--green); }
+.card.clickable { cursor: pointer; }
+.card.clickable:hover { border-color: var(--accent); }
+tr.clickable, td.clickable { cursor: pointer; }
+.panel-title { font-size: 14px; font-weight: 600; margin: 0 0 10px; padding: 14px 16px 0; }
+.panel:not(.flush) > .panel-title { padding: 0; }
+.row-form { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+.row-form input, .row-form select { height: 30px; font-size: 13px; }
+.row-form .truck-col { width: 72px; }
+.inline-date { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.inline-date input { height: 36px; }
+.notice.warn { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+.notice.warn svg { width: 16px; height: 16px; flex: none; }
+details.panel > summary { cursor: pointer; padding: 4px 0; }
+details.panel[open] > summary { margin-bottom: 10px; }
+.cell-input.method { min-width: 92px; }
+table.list td.r, table.list th.r { text-align: right; }

@@ -25,6 +25,8 @@ ADRs are immutable once accepted; a change of mind is a new ADR that supersedes 
 | 0018 | [Payments users: internal identities, setup links, per-person permissions](0018-payroll-users.md) | Accepted |
 | 0019 | [The payments website signs in with a password only](0019-payments-password-only.md) | Superseded by 0020 |
 | 0020 | [No authenticator code on any website](0020-password-only-everywhere.md) | Accepted |
+| 0021 | [Historical payments are imported through a review queue](0021-historical-payment-import.md) | Accepted |
+| 0022 | [Year-End Tax Center: 1099-NEC preparation with encrypted TINs](0022-tax-center-1099.md) | Accepted |
 
 ## Deviations from the original build prompt
 
