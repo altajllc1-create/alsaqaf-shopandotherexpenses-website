@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Camera, FileText, Paperclip, Plus, Trash2, X } from "lucide-react";
-import { byUnitNumber, centsToInput, db, money, newKey, rows, rpc, supabase, toCents, today } from "./lib.js";
+import { PAY_METHODS, addDays, byUnitNumber, centsToInput, db, money, newKey, rows, rpc, supabase, toCents, today } from "./lib.js";
 import { useI18n } from "./i18n.js";
 import { useApp } from "./appContext.js";
 import { ErrorNote, Modal, friendlyError, plain, useAction, useLoad, useToast } from "./ui.jsx";
@@ -66,7 +66,8 @@ export function ExpenseForm({ row, prefill, onClose, onSaved }) {
     if (!row) {
       setF({
         unit: prefill?.unit_id || "", newUnit: "", date: today(), amount: "", category: defaultCategory(cats),
-        vendor: "", description: "", notes: "", paid: false
+        vendor: "", description: "", notes: "", due: "", dueTouched: false,
+        pay: "none", payAmount: "", payDate: today(), payMethod: "check", payRef: "", payNotes: ""
       });
       return;
     }
@@ -76,7 +77,8 @@ export function ExpenseForm({ row, prefill, onClose, onSaved }) {
     setF({
       unit: e.unit_id || NO_TRUCK, newUnit: "", date: e.expense_date, amount: ls.length === 1 ? centsToInput(ls[0].unit_price_minor) : "",
       category: ls[0]?.category_id || defaultCategory(cats), vendor: vendorName, description: e.description, notes: e.notes || "",
-      paid: e.status === "paid" || Number(e.paid_minor) > 0
+      due: e.due_date || "", dueTouched: true,
+      pay: "none", payAmount: "", payDate: today(), payMethod: "check", payRef: "", payNotes: ""
     });
     const simple = ls.length === 1 && Number(ls[0].quantity) === 1 && !ls[0].tax_rate_id;
     if (!simple) {
@@ -109,6 +111,24 @@ export function ExpenseForm({ row, prefill, onClose, onSaved }) {
     ? lines.reduce((s, l) => s + BigInt(toCents(l.price) || 0) * BigInt(Math.round(Number(l.quantity || 1) * 10000)) / 10000n, 0n).toString()
     : null;
 
+  // payments: what is already paid (editing) and what this bill comes to
+  const alreadyPaid = BigInt(row ? full.data?.e.paid_minor || 0 : 0);
+  const billCents = lines ? BigInt(lineTotal || 0) : BigInt(toCents(f.amount) || 0);
+  const owedNow = billCents - alreadyPaid;
+  const payCents = f.pay === "full" ? (owedNow > 0n ? owedNow : 0n) : f.pay === "partial" ? BigInt(toCents(f.payAmount) || 0) : 0n;
+  const terms = matchedVendor?.payment_terms_days || 0;
+  const setVendor = name => {
+    const v = vendors.find(x => x.name.trim().toLowerCase() === name.trim().toLowerCase());
+    const patch = { vendor: name };
+    if (!f.dueTouched && v?.payment_terms_days > 0 && f.date) patch.due = addDays(f.date, v.payment_terms_days);
+    set(patch);
+  };
+  const setDate = date => {
+    const patch = { date };
+    if (!f.dueTouched && terms > 0 && date) patch.due = addDays(date, terms);
+    set(patch);
+  };
+
   function addFiles(list) {
     const picked = [...(list || [])];
     const bad = picked.filter(x => receiptProblem(x, t));
@@ -127,6 +147,18 @@ export function ExpenseForm({ row, prefill, onClose, onSaved }) {
       if (c === null || c === "0") p.amount = t("v_amount");
     }
     if (!f.description.trim()) p.description = t("v_description");
+    if (f.due && f.date && f.due < f.date) p.due = t("v_dueBefore");
+    if (row && alreadyPaid > 0n && billCents > 0n && billCents < alreadyPaid) p.amount = t("v_belowPaid", { amount: money(alreadyPaid.toString(), locale) });
+    if (f.pay !== "none") {
+      if (!f.payDate) p.payDate = t("v_payDate");
+      else if (f.payDate > today()) p.payDate = t("v_payDateFuture");
+      if (f.pay === "partial") {
+        const c = toCents(f.payAmount);
+        if (c === null || c === "0") p.payAmount = t("v_amount");
+        else if (BigInt(c) > owedNow) p.payAmount = t("v_overpay", { amount: money((owedNow > 0n ? owedNow : 0n).toString(), locale) });
+        else if (BigInt(c) === owedNow) p.payAmount = t("v_partialIsFull");
+      }
+    }
     setProblems(p);
     return Object.keys(p).length === 0;
   }
@@ -153,13 +185,18 @@ export function ExpenseForm({ row, prefill, onClose, onSaved }) {
         })
         : [{ category_id: f.category, unit_price_minor: toCents(f.amount), quantity: "1" }];
       const p = {
-        expense_date: f.date, description: f.description.trim(), notes: f.notes.trim(),
+        expense_date: f.date, description: f.description.trim(), notes: f.notes.trim(), due_date: f.due || null,
         unit_id: unitId, vendor_id: vendorId, lines: payloadLines
       };
-      const paid = can("payment.record") ? f.paid : !!(row && full.data?.e.paid_minor > 0);
+      if (f.pay !== "none" && payCents > 0n && can("payment.record")) {
+        p.payment = {
+          ...(f.pay === "partial" ? { amount_minor: payCents.toString() } : {}),
+          paid_on: f.payDate, method: f.payMethod, reference: f.payRef.trim(), notes: f.payNotes.trim()
+        };
+      }
       const res = row
-        ? await rpc("save_expense", { p_id: row.id, p_expected_version: full.data.e.version, p, p_paid: paid })
-        : await rpc("save_expense", { p_id: null, p_expected_version: null, p: { ...p, idempotency_key: newKey() }, p_paid: paid });
+        ? await rpc("save_expense", { p_id: row.id, p_expected_version: full.data.e.version, p, p_paid: false })
+        : await rpc("save_expense", { p_id: null, p_expected_version: null, p: { ...p, idempotency_key: newKey() }, p_paid: false });
       const failed = [];
       for (const file of files) {
         try {
@@ -178,7 +215,7 @@ export function ExpenseForm({ row, prefill, onClose, onSaved }) {
     onSaved(saved.res);
     if (addAnother) {
       // keep date, truck and shop; clear the rest for the next bill
-      setF(s => ({ ...s, unit: saved.unitId || NO_TRUCK, newUnit: "", amount: "", description: "", notes: "" }));
+      setF(s => ({ ...s, unit: saved.unitId || NO_TRUCK, newUnit: "", amount: "", description: "", notes: "", pay: "none", payAmount: "", payRef: "", payNotes: "" }));
       setFiles([]);
       setTimeout(() => amountRef.current?.focus(), 30);
     } else {
@@ -213,7 +250,7 @@ export function ExpenseForm({ row, prefill, onClose, onSaved }) {
             )}
           </Field>
           <Field label={t("date")} problem={problems.date} required>
-            <input type="date" value={f.date} max={today()} onChange={e => set({ date: e.target.value })} />
+            <input type="date" value={f.date} max={today()} onChange={e => setDate(e.target.value)} />
           </Field>
         </div>
 
@@ -254,7 +291,7 @@ export function ExpenseForm({ row, prefill, onClose, onSaved }) {
         )}
 
         <Field label={t("shop")} hint={willAddShop ? (can("vendor.manage") ? t("newShopHint") : t("newShopNoPerm")) : null}>
-          <input list="shop-list" autoComplete="off" placeholder={t("shopPh")} value={f.vendor} onChange={e => set({ vendor: e.target.value })} />
+          <input list="shop-list" autoComplete="off" placeholder={t("shopPh")} value={f.vendor} onChange={e => setVendor(e.target.value)} />
           <datalist id="shop-list">
             {vendors.filter(v => v.is_active).map(v => <option key={v.id} value={v.name} />)}
           </datalist>
@@ -267,6 +304,68 @@ export function ExpenseForm({ row, prefill, onClose, onSaved }) {
         <Field label={t("notes")} optional>
           <textarea rows="2" placeholder={t("notesPh")} value={f.notes} maxLength={4000} onChange={e => set({ notes: e.target.value })} />
         </Field>
+
+        <Field label={t("dueDate")} optional problem={problems.due} hint={terms > 0 && !problems.due ? t("dueFromTerms", { n: terms }) : t("dueHint")}>
+          <span className="with-btn">
+            <input type="date" value={f.due} min={f.date || undefined} onChange={e => set({ due: e.target.value, dueTouched: true })} />
+            {f.due && <button type="button" className="icon-btn" onClick={() => set({ due: "", dueTouched: true })} aria-label={t("clearDue")} title={t("clearDue")}><X size={16} /></button>}
+          </span>
+        </Field>
+
+        {can("payment.record") && (
+          <fieldset className="pay-box">
+            <legend>{t("paymentStatus")}</legend>
+            {row && alreadyPaid > 0n && (
+              <p className="pay-already">{t("alreadyPaidOf", { paid: money(alreadyPaid.toString(), locale), total: money(billCents.toString(), locale) })}{owedNow > 0n && <> · <b>{t("stillOwedAmt", { amount: money(owedNow.toString(), locale) })}</b></>}</p>
+            )}
+            {owedNow <= 0n && row && alreadyPaid > 0n ? <p className="hint ok">{t("billIsPaid")}</p> : (
+              <div className="segmented pay-choice" role="radiogroup" aria-label={t("paymentStatus")}>
+                {(row && alreadyPaid > 0n
+                  ? [["none", t("noNewPayment")], ["full", t("payRest")], ["partial", t("addPartial")]]
+                  : [["none", row ? t("keepUnpaid") : t("ps_unpaid")], ["full", t("paidInFull")], ["partial", t("ps_partial")]]
+                ).map(([k, label]) => (
+                  <button key={k} type="button" role="radio" aria-checked={f.pay === k} className={f.pay === k ? "on" : ""} onClick={() => set({ pay: k })}>{label}</button>
+                ))}
+              </div>
+            )}
+            {f.pay !== "none" && (
+              <div className="pay-fields">
+                <div className="grid-2">
+                  {f.pay === "partial" ? (
+                    <Field label={t("amountPaid")} problem={problems.payAmount} required>
+                      <span className="money-input"><span>$</span>
+                        <input inputMode="decimal" autoComplete="off" placeholder="0.00" value={f.payAmount} onChange={e => set({ payAmount: e.target.value })} />
+                      </span>
+                    </Field>
+                  ) : (
+                    <div className="field"><span className="field-label">{t("amountPaid")}</span><b className="pay-full-amt">{money(payCents.toString(), locale)}</b></div>
+                  )}
+                  <Field label={t("payDate")} problem={problems.payDate} required>
+                    <input type="date" value={f.payDate} max={today()} onChange={e => set({ payDate: e.target.value })} />
+                  </Field>
+                </div>
+                <div className="grid-2">
+                  <Field label={t("payMethod")}>
+                    <select value={f.payMethod} onChange={e => set({ payMethod: e.target.value })}>
+                      {PAY_METHODS.map(m => <option key={m} value={m}>{t(`pm_${m}`)}</option>)}
+                    </select>
+                  </Field>
+                  <Field label={t("payReference")} optional>
+                    <input value={f.payRef} maxLength={200} placeholder={t("payReferencePh")} onChange={e => set({ payRef: e.target.value })} />
+                  </Field>
+                </div>
+                <Field label={t("payNotes")} optional>
+                  <input value={f.payNotes} maxLength={2000} onChange={e => set({ payNotes: e.target.value })} />
+                </Field>
+                {billCents > 0n && (
+                  <p className="pay-result">
+                    {owedNow - payCents <= 0n ? t("willBePaid") : t("willBePartial", { amount: money((owedNow - payCents).toString(), locale) })}
+                  </p>
+                )}
+              </div>
+            )}
+          </fieldset>
+        )}
 
         <div className="field">
           <span className="field-label">{t("receipt")} <em>{t("optional")}</em></span>
@@ -299,12 +398,6 @@ export function ExpenseForm({ row, prefill, onClose, onSaved }) {
           )}
         </div>
 
-        {can("payment.record") && (
-          <label className="check">
-            <input type="checkbox" checked={f.paid} onChange={e => set({ paid: e.target.checked })} />
-            <span>{t("paidCheck")}</span>
-          </label>
-        )}
 
         <ErrorNote error={act.error || full.error} />
         {Object.keys(problems).length > 0 && <div className="error-note soft">{t("fixHighlighted")}</div>}

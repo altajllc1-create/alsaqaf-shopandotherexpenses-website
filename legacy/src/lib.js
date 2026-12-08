@@ -189,3 +189,15 @@ export const newKey = () =>
   (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`);
 
 export const slug = s => String(s || "").replace(/[^A-Za-z0-9]+/g, "-").replace(/^-|-$/g, "").toLowerCase();
+
+// ------------------------------------------------------------- payments
+
+/** Payment methods (database enum app.payment_method). */
+export const PAY_METHODS = ["check", "ach", "cash", "card", "other"];
+
+/** Whole days from ISO date a to ISO date b (b − a). */
+export function daysBetween(a, b) {
+  const [ay, am, ad] = parts(a);
+  const [by, bm, bd] = parts(b);
+  return Math.round((Date.UTC(by, bm - 1, bd) - Date.UTC(ay, am - 1, ad)) / 86400000);
+}

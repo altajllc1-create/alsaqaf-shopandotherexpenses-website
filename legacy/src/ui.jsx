@@ -26,6 +26,13 @@ export function friendlyError(raw, t) {
     [/paid together with other expenses/i, "err_shared_payment"],
     [/larger than 10 mb|payload too large|exceeded the maximum/i, "err_file_big"],
     [/mime type|invalid.*content.?type/i, "err_file_type"],
+    [/more than the amount still owed/i, "err_overpay"],
+    [/already paid in full/i, "err_already_paid"],
+    [/due date cannot be before/i, "err_due_before"],
+    [/already has [0-9]+ cents paid/i, "err_paid_more"],
+    [/payment was already removed/i, "err_payment_removed"],
+    [/payment date cannot be in the future/i, "err_pay_date"],
+    [/covers several bills/i, "err_shared_payment"],
     [/already deleted/i, "err_already_deleted"],
     [/was deleted; restore it first/i, "err_deleted"]
   ];
@@ -67,9 +74,14 @@ export function ToastProvider({ children }) {
 
 // ------------------------------------------------------------- overlays
 
-function useEscape(onClose) {
+function useEscape(onClose, ref) {
   useEffect(() => {
-    const onKey = e => e.key === "Escape" && onClose();
+    const onKey = e => {
+      if (e.key !== "Escape") return;
+      const all = document.querySelectorAll(".overlay");
+      if (ref?.current && all[all.length - 1] !== ref.current) return;
+      onClose();
+    };
     window.addEventListener("keydown", onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
@@ -82,9 +94,10 @@ function useEscape(onClose) {
 
 export function Modal({ title, sub, onClose, children, size = "", footer }) {
   const { t } = useI18n();
-  useEscape(onClose);
+  const ref = useRef(null);
+  useEscape(onClose, ref);
   return (
-    <div className="overlay" onMouseDown={e => e.target === e.currentTarget && onClose()}>
+    <div ref={ref} className="overlay" onMouseDown={e => e.target === e.currentTarget && onClose()}>
       <div className={`modal ${size}`} role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
           <div>
@@ -102,9 +115,10 @@ export function Modal({ title, sub, onClose, children, size = "", footer }) {
 
 export function Drawer({ title, sub, onClose, children, footer }) {
   const { t } = useI18n();
-  useEscape(onClose);
+  const ref = useRef(null);
+  useEscape(onClose, ref);
   return (
-    <div className="overlay drawer-overlay" onMouseDown={e => e.target === e.currentTarget && onClose()}>
+    <div ref={ref} className="overlay drawer-overlay" onMouseDown={e => e.target === e.currentTarget && onClose()}>
       <aside className="drawer" role="dialog" aria-modal="true" aria-label={title}>
         <div className="modal-head">
           <div>

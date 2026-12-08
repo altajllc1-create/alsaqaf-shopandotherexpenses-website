@@ -1,10 +1,11 @@
 import React, { useEffect, useState } from "react";
-import { ExternalLink, FileText, Paperclip, Pencil, RotateCcw, Trash2 } from "lucide-react";
-import { db, fmtDate, localDate, money, rows, rpc } from "./lib.js";
+import { Banknote, ExternalLink, FileText, Paperclip, Pencil, RotateCcw, Trash2 } from "lucide-react";
+import { db, fmtDate, localDate, money, pct, rows, rpc } from "./lib.js";
 import { useI18n } from "./i18n.js";
 import { useApp } from "./appContext.js";
 import { Confirm, Drawer, ErrorNote, plain, useAction, useLoad, useToast } from "./ui.jsx";
 import { RECEIPT_ACCEPT, receiptProblem, receiptUrl, uploadReceipt } from "./ExpenseForm.jsx";
+import { BillPayments, DueText, PayBadge, PaymentForm } from "./Payments.jsx";
 
 export const canEdit = (x, can) =>
   x.status !== "voided" && (["draft", "rejected"].includes(x.status) ? can("expense.create") : can("expense.void"));
@@ -43,18 +44,22 @@ export function ExpenseDetail({ id, onClose }) {
   const toast = useToast();
   const del = useDeleteExpense();
   const act = useAction();
+  const [paying, setPaying] = useState(false);
   const data = useLoad(async () => {
-    const [[x], [e], attachments] = await Promise.all([
+    const [[x], [e], attachments, payments] = await Promise.all([
       rows(db("expense_list").select("*").eq("id", id)),
       rows(db("expense").select("id,notes,status,paid_minor,created_at,updated_at").eq("id", id)),
-      rows(db("attachment").select("*").eq("expense_id", id).order("uploaded_at"))
+      rows(db("attachment").select("*").eq("expense_id", id).order("uploaded_at")),
+      rows(db("expense_payment_list").select("*").eq("expense_id", id).order("paid_on").order("created_at"))
     ]);
     if (!x) throw new Error(t("notFound"));
-    return { x: { ...x, notes: e?.notes ?? x.notes }, attachments };
+    return { x: { ...x, notes: e?.notes ?? x.notes }, attachments, payments };
   }, [id, version]);
 
   const x = data.data?.x;
   const deleted = x?.status === "voided";
+  const owed = x ? BigInt(x.total_minor) - BigInt(x.paid_minor) : 0n;
+  const canPay = x && !deleted && owed > 0n && can("payment.record") && ["approved", "partially_paid"].includes(x.status);
 
   async function addReceipts(list) {
     const files = [...(list || [])];
@@ -80,7 +85,8 @@ export function ExpenseDetail({ id, onClose }) {
         <>
           {can("expense.void") && <button className="btn ghost-danger" onClick={() => del.ask(x, onClose)}><Trash2 size={16} /> {t("delete")}</button>}
           <span className="spacer" />
-          {canEdit(x, can) && <button className="btn primary" onClick={() => editExpense(x)}><Pencil size={16} /> {t("edit")}</button>}
+          {canEdit(x, can) && <button className={canPay ? "btn secondary" : "btn primary"} onClick={() => editExpense(x)}><Pencil size={16} /> {t("edit")}</button>}
+          {canPay && <button className="btn primary" onClick={() => setPaying(true)}><Banknote size={16} /> {t("recordPayment")}</button>}
         </>
       ))}>
       <ErrorNote error={data.error || act.error} />
@@ -88,18 +94,27 @@ export function ExpenseDetail({ id, onClose }) {
         <>
           <div className="detail-amount">
             <b>{money(x.total_minor, locale)}</b>
-            {deleted ? <span className="badge red">{t("deleted")}</span>
-              : x.status === "paid" ? <span className="badge green">{t("paid")}</span>
-                : <span className="badge">{t("notPaid")}</span>}
+            {deleted ? <span className="badge red">{t("deleted")}</span> : <PayBadge status={x.pay_status} />}
           </div>
+          {!deleted && (
+            <div className="pay-facts">
+              <span><small>{t("billAmount")}</small><b>{money(x.total_minor, locale)}</b></span>
+              <span><small>{t("paidSoFar")}</small><b className="paid">{money(x.paid_minor, locale)}</b></span>
+              <span><small>{t("stillOwed")}</small><b className={owed > 0n ? "owed" : ""}>{money(owed.toString(), locale)}</b></span>
+              <i className="pay-progress" aria-hidden="true"><i style={{ width: pct(x.paid_minor, x.total_minor) + "%" }} /></i>
+            </div>
+          )}
           <dl className="detail-list">
             <dt>{t("truck")}</dt><dd><b>{x.unit_number || t("noTruck")}</b></dd>
             <dt>{t("date")}</dt><dd>{fmtDate(x.expense_date, locale, { weekday: "short", month: "short", day: "numeric", year: "numeric" })}</dd>
+            <dt>{t("dueDate")}</dt><dd>{x.due_date ? <>{fmtDate(x.due_date, locale)} <DueText due={x.due_date} open={owed.toString()} /></> : <span className="muted">{t("noDueDate")}</span>}</dd>
             <dt>{t("shop")}</dt><dd>{x.vendor_name || "—"}</dd>
             <dt>{t("category")}</dt><dd>{catText(x.category_names) || "—"}</dd>
             <dt>{t("description")}</dt><dd>{x.description}</dd>
             <dt>{t("notes")}</dt><dd className="pre">{x.notes || "—"}</dd>
           </dl>
+
+          {!deleted && <BillPayments bill={x} payments={data.data.payments} onChanged={changed} />}
 
           <section className="receipts">
             <div className="receipts-head">
@@ -121,6 +136,7 @@ export function ExpenseDetail({ id, onClose }) {
         </>
       )}
       {del.dialog}
+      {paying && x && <PaymentForm bill={x} onClose={() => setPaying(false)} onSaved={changed} />}
     </Drawer>
   );
 }

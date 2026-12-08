@@ -1,9 +1,11 @@
 import React, { useMemo, useState } from "react";
-import { Pencil, Plus, Search, Store, Tags, Trash2 } from "lucide-react";
+import { ArrowLeft, Mail, MapPin, Pencil, Phone, Plus, Search, Store, Tags, Trash2 } from "lucide-react";
 import { money, rpc, today } from "./lib.js";
+import { ExpenseList, EMPTY_FILTERS } from "./Expenses.jsx";
+import { PaymentList } from "./Payments.jsx";
 import { useI18n } from "./i18n.js";
 import { useApp } from "./appContext.js";
-import { Confirm, Empty, ErrorNote, Modal, PageHeader, Skeleton, plain, useAction, useLoad, useToast } from "./ui.jsx";
+import { Confirm, Empty, ErrorNote, Modal, PageHeader, Skeleton, Stat, plain, useAction, useLoad, useToast } from "./ui.jsx";
 
 const big = v => BigInt(v || 0);
 
@@ -40,19 +42,22 @@ function ShopList({ adding, setAdding }) {
   const [del, setDel] = useState(null);
   const y = today().slice(0, 4);
   const spend = useLoad(async () => {
-    const [year, all] = await Promise.all([
+    const [year, bal] = await Promise.all([
       rpc("expense_report", { p_dim: "vendor", p_from: `${y}-01-01`, p_to: `${y}-12-31` }),
-      rpc("expense_report", { p_dim: "vendor" })
+      rpc("vendor_balances", { p_today: today() })
     ]);
-    const by = list => Object.fromEntries(list.map(r => [r.key, r]));
-    return { year: by(year), all: by(all) };
+    return { year: Object.fromEntries(year.map(r => [r.key, r])), bal: Object.fromEntries(bal.map(r => [r.vendor_id, r])) };
   }, [version]);
 
   const shops = useMemo(() => {
     const s = spend.data;
     return ref.vendors
       .filter(v => !q.trim() || v.name.toLowerCase().includes(q.trim().toLowerCase()))
-      .map(v => ({ ...v, year: s?.year[v.id]?.total_minor || "0", all: s?.all[v.id]?.total_minor || "0", count: s?.all[v.id]?.count || 0 }))
+      .map(v => {
+        const b = s?.bal[v.id];
+        return { ...v, year: s?.year[v.id]?.total_minor || "0", all: b?.total_minor || "0", count: Number(b?.count || 0),
+          open: b?.open_minor || "0", overdue: Number(b?.overdue_count || 0) };
+      })
       .sort((a, b) => (big(b.year) === big(a.year) ? (big(b.all) > big(a.all) ? 1 : big(b.all) < big(a.all) ? -1 : a.name.localeCompare(b.name)) : big(b.year) > big(a.year) ? 1 : -1));
   }, [ref.vendors, spend.data, q]);
 
@@ -79,15 +84,19 @@ function ShopList({ adding, setAdding }) {
           <div className="table-wrap">
             <table className="shop-table">
               <thead>
-                <tr><th>{t("shop")}</th><th>{t("phone")}</th><th className="num">{t("thisYear")}</th><th className="num">{t("allTime")}</th><th className="num">{t("expensesCol")}</th><th /></tr>
+                <tr><th>{t("shop")}</th><th>{t("phone")}</th><th className="num">{t("thisYear")}</th><th className="num">{t("allTime")}</th><th className="num">{t("stillOwed")}</th><th className="num">{t("billsCol")}</th><th /></tr>
               </thead>
               <tbody>
                 {shops.map(v => (
-                  <tr key={v.id} onClick={() => go("expenses", { vendor: v.id })}>
+                  <tr key={v.id} onClick={() => go(`shops/${v.id}`)}>
                     <td data-label={t("shop")}><b>{v.name}</b>{!v.is_active && <span className="badge">{t("notUsed")}</span>}</td>
                     <td data-label={t("phone")}>{v.phone ? <a href={`tel:${v.phone}`} onClick={e => e.stopPropagation()}>{v.phone}</a> : <span className="muted">—</span>}</td>
                     <td className="num" data-label={t("thisYear")}><b>{money(v.year, locale)}</b></td>
                     <td className="num" data-label={t("allTime")}>{money(v.all, locale)}</td>
+                    <td className="num" data-label={t("stillOwed")}>
+                      {big(v.open) > 0n ? <b className="owed">{money(v.open, locale)}</b> : <span className="muted">—</span>}
+                      {v.overdue > 0 && <span className="badge red">{t("overdueN", { n: v.overdue })}</span>}
+                    </td>
                     <td className="num" data-label={t("expensesCol")}>{v.count}</td>
                     <td className="c-actions" onClick={e => e.stopPropagation()}>
                       {can("vendor.manage") && (
@@ -114,15 +123,19 @@ function ShopList({ adding, setAdding }) {
   );
 }
 
-function ShopForm({ row, onClose }) {
+export function ShopForm({ row, onClose }) {
   const { t } = useI18n();
   const { changed } = useApp();
   const toast = useToast();
-  const [f, setF] = useState({ name: row.name || "", phone: row.phone || "", is_active: row.id ? row.is_active : true });
+  const [f, setF] = useState({ name: row.name || "", phone: row.phone || "", email: row.email || "", terms: String(row.payment_terms_days || ""),
+    address: row.address || "", notes: row.notes || "", is_active: row.id ? row.is_active : true });
   const act = useAction();
   async function save(e) {
     e.preventDefault();
-    const p = { name: f.name.trim(), phone: f.phone.trim(), ...(row.id ? { is_active: f.is_active } : {}) };
+    const terms = f.terms.trim() === "" ? 0 : Number(f.terms);
+    if (!Number.isInteger(terms) || terms < 0 || terms > 365) return act.setError(plain(t("v_terms")));
+    const p = { name: f.name.trim(), phone: f.phone.trim(), email: f.email.trim(), payment_terms_days: String(terms),
+      address: f.address.trim(), notes: f.notes.trim(), ...(row.id ? { is_active: f.is_active } : {}) };
     if (await act.run(() => rpc(row.id ? "update_vendor" : "register_vendor", row.id ? { p_id: row.id, p } : { p }))) {
       changed();
       toast(row.id ? t("toastShopSaved") : t("toastShopAdded", { shop: p.name }));
@@ -136,8 +149,23 @@ function ShopForm({ row, onClose }) {
         <label className="field"><span className="field-label">{t("f_name")} <i>*</i></span>
           <input value={f.name} required autoFocus onChange={e => setF({ ...f, name: e.target.value })} />
         </label>
-        <label className="field"><span className="field-label">{t("phone")} <em>{t("optional")}</em></span>
-          <input type="tel" value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} />
+        <div className="grid-2">
+          <label className="field"><span className="field-label">{t("phone")} <em>{t("optional")}</em></span>
+            <input type="tel" value={f.phone} onChange={e => setF({ ...f, phone: e.target.value })} />
+          </label>
+          <label className="field"><span className="field-label">{t("emailShort")} <em>{t("optional")}</em></span>
+            <input type="email" value={f.email} onChange={e => setF({ ...f, email: e.target.value })} />
+          </label>
+        </div>
+        <label className="field"><span className="field-label">{t("payTerms")} <em>{t("optional")}</em></span>
+          <span className="with-unit"><input inputMode="numeric" value={f.terms} placeholder="0" onChange={e => setF({ ...f, terms: e.target.value.replace(/[^0-9]/g, "") })} /><span>{t("days")}</span></span>
+          <small className="hint">{t("payTermsHint")}</small>
+        </label>
+        <label className="field"><span className="field-label">{t("address")} <em>{t("optional")}</em></span>
+          <input value={f.address} maxLength={500} onChange={e => setF({ ...f, address: e.target.value })} />
+        </label>
+        <label className="field"><span className="field-label">{t("notes")} <em>{t("optional")}</em></span>
+          <textarea rows="2" value={f.notes} maxLength={2000} onChange={e => setF({ ...f, notes: e.target.value })} />
         </label>
         {row.id && (
           <label className="check"><input type="checkbox" checked={f.is_active} onChange={e => setF({ ...f, is_active: e.target.checked })} /> <span>{t("f_is_active")}</span></label>
@@ -145,6 +173,51 @@ function ShopForm({ row, onClose }) {
       </form>
       <ErrorNote error={act.error} />
     </Modal>
+  );
+}
+
+// ------------------------------------------------------------- one shop
+
+export function ShopDetail({ id }) {
+  const { t, locale } = useI18n();
+  const { can, ref, version, go } = useApp();
+  const [editing, setEditing] = useState(false);
+  const data = useLoad(async () => {
+    const all = await rpc("vendor_balances", { p_today: today() });
+    return { bal: all.find(b => b.vendor_id === id) || null };
+  }, [id, version]);
+  const v = ref.vendors.find(x => x.id === id);
+  const b = data.data?.bal;
+  const back = <button className="back-link" onClick={() => go("shops")}><ArrowLeft size={16} /> {t("allShopsBack")}</button>;
+  if (!v && ref.loaded) return <><PageHeader title={t("shopNotFound")} back={back} /></>;
+  if (!v) return <Skeleton />;
+  const initial = { ...EMPTY_FILTERS, period: { ...EMPTY_FILTERS.period } };
+  return (
+    <>
+      <PageHeader title={v.name} back={back}
+        sub={<span className="shop-contact">
+          {v.phone && <a href={`tel:${v.phone}`}><Phone size={13} /> {v.phone}</a>}
+          {v.email && <a href={`mailto:${v.email}`}><Mail size={13} /> {v.email}</a>}
+          {v.address && <span><MapPin size={13} /> {v.address}</span>}
+          <span>{v.payment_terms_days > 0 ? t("termsN", { n: v.payment_terms_days }) : t("termsNone")}</span>
+        </span>}>
+        {can("vendor.manage") && <button className="btn secondary" onClick={() => setEditing(true)}><Pencil size={16} /> {t("editShop")}</button>}
+      </PageHeader>
+      {v.notes && <p className="shop-notes pre">{v.notes}</p>}
+      <ErrorNote error={data.error} />
+      <div className="stats">
+        <Stat label={t("totalSpentShop")} value={b ? money(b.total_minor, locale) : data.data ? money(0, locale) : "…"}
+          sub={b ? `${b.count} ${Number(b.count) === 1 ? t("billOne") : t("billMany")}` : ""} onClick={() => go("expenses", { vendor: id })} />
+        <Stat label={t("totalPaidAll")} value={b ? money(b.paid_minor, locale) : "…"} sub={t("seePayments")} onClick={() => go("payments", { vendor: id })} />
+        <Stat label={t("stillOwed")} value={b ? money(b.open_minor, locale) : "…"} tone={b && big(b.open_minor) > 0n ? "owed" : ""}
+          sub={t("seeUnpaid")} onClick={() => go("expenses", { vendor: id, pay: "unpaid" })} />
+        <Stat label={t("overdueLabel")} value={b ? money(b.overdue_minor, locale) : "…"} tone={b && Number(b.overdue_count) > 0 ? "danger" : ""}
+          sub={b ? `${b.overdue_count} ${Number(b.overdue_count) === 1 ? t("billOne") : t("billMany")}` : ""} onClick={() => go("expenses", { vendor: id, pay: "overdue" })} />
+      </div>
+      <ExpenseList key={`e-${id}`} initial={initial} fixedVendor={id} title={t("billHistory")} />
+      <PaymentList key={`p-${id}`} fixedVendor={id} title={t("paymentsToShop")} />
+      {editing && <ShopForm row={v} onClose={() => setEditing(false)} />}
+    </>
   );
 }
 

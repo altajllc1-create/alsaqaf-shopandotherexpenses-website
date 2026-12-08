@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { BarChart3, Banknote, Languages, LayoutDashboard, LogOut, Menu, Plus, ReceiptText, Store, Truck, Users as UsersIcon, X } from "lucide-react";
+import { BarChart3, Banknote, HandCoins, Languages, LayoutDashboard, LogOut, Menu, Plus, ReceiptText, Store, Truck, Users as UsersIcon, X } from "lucide-react";
 import { clientError, configError, db, rows, rpc, supabase } from "./lib.js";
 import { I18n, makeT } from "./i18n.js";
 import { AppCtx } from "./appContext.js";
@@ -10,7 +10,8 @@ import { ExpensesPage } from "./Expenses.jsx";
 import { ExpenseForm } from "./ExpenseForm.jsx";
 import { ExpenseDetail } from "./ExpenseDetail.jsx";
 import { TruckDetail, TrucksPage } from "./Trucks.jsx";
-import { ShopsPage } from "./Shops.jsx";
+import { ShopDetail, ShopsPage } from "./Shops.jsx";
+import { PaymentsPage } from "./Payments.jsx";
 import { ReportsPage } from "./Reports.jsx";
 import { UsersPage } from "./Users.jsx";
 
@@ -163,7 +164,7 @@ function Shell({ ctx, email, signOut, switchLocale }) {
     Promise.all([
       rows(db("expense_category").select("id,key,group,name_en,name_ar,is_active,expense_account_id").order("group").order("name_en")),
       rows(db("unit").select("id,unit_number,status").is("deleted_at", null).order("unit_number")),
-      rows(db("vendor").select("id,name,phone,is_active").is("deleted_at", null).order("name"))
+      rows(db("vendor").select("id,name,phone,email,address,notes,payment_terms_days,is_active").is("deleted_at", null).order("name"))
     ]).then(([categories, units, vendors]) => live && setRef({ categories, units, vendors, loaded: true }))
       .catch(() => live && setRef(r => ({ ...r, loaded: true })));
     return () => { live = false; };
@@ -198,6 +199,7 @@ function Shell({ ctx, email, signOut, switchLocale }) {
     ["dashboard", t("dashboard"), LayoutDashboard, true],
     ["expenses", t("expenses"), ReceiptText, can("expense.read_all") || can("expense.read_own")],
     ["trucks", t("trucks"), Truck, can("expense.read_all")],
+    ["payments", t("paymentsNav"), HandCoins, can("expense.read_all") || can("payment.record")],
     ["shops", t("shops"), Store, can("expense.read_all")],
     ["reports", t("reports"), BarChart3, can("expense.read_all")],
     ["users", t("usersTab"), UsersIcon, can("user.manage")]
@@ -209,6 +211,8 @@ function Shell({ ctx, email, signOut, switchLocale }) {
   if (current === "expenses") page = <ExpensesPage params={route.params} />;
   else if (current === "trucks" && sub) page = <TruckDetail id={sub} />;
   else if (current === "trucks") page = <TrucksPage />;
+  else if (current === "payments") page = <PaymentsPage params={route.params} />;
+  else if (current === "shops" && sub) page = <ShopDetail id={sub} />;
   else if (current === "shops") page = <ShopsPage />;
   else if (current === "reports") page = <ReportsPage />;
   else if (current === "users") page = <UsersPage />;
