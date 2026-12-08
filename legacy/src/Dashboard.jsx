@@ -16,7 +16,9 @@ export function Dashboard() {
 
   const d = dash.data;
   const m = d?.money;
-  const trucks = (d?.units || []).filter(u => big(u.year_minor) > 0n || big(u.month_minor) > 0n);
+  // trucks in number order (007, 20, 150 … 2040); "no specific truck" last
+  const trucks = (d?.units || []).filter(u => big(u.year_minor) > 0n || big(u.month_minor) > 0n)
+    .sort((a, b) => String(a.unit_number ?? "~").localeCompare(String(b.unit_number ?? "~"), undefined, { numeric: true }));
   const maxYear = trucks.reduce((mx, u) => (big(u.year_minor) > mx ? big(u.year_minor) : mx), 0n);
   const hour = new Date().getHours();
   const greet = hour < 12 ? t("goodMorning") : hour < 18 ? t("goodAfternoon") : t("goodEvening");
