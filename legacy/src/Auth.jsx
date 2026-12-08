@@ -1,35 +1,9 @@
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
+import { Languages, Lock } from "lucide-react";
 import { supabase } from "./lib.js";
 import { useI18n } from "./i18n.js";
 
-function Card({ children, onSubmit }) {
-  const { t } = useI18n();
-  return (
-    <div className="login-wrap">
-      <aside className="login-aside">
-        <div className="brand">
-          <img src="/logo.jpg" alt="" />
-          <div className="brand-text">
-            <b>ALSAQQAF</b>
-            <small>{t("tagline")}</small>
-          </div>
-        </div>
-        <blockquote>
-          {t("loginQuote")}
-          <span>{t("loginQuoteSub")}</span>
-        </blockquote>
-        <small>{t("company")}</small>
-      </aside>
-      <main className="login-main">
-        <form className="login-card" onSubmit={onSubmit}>
-          {children}
-        </form>
-      </main>
-    </div>
-  );
-}
-
-export function Login() {
+export function Login({ onLanguage }) {
   const { t } = useI18n();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -40,28 +14,36 @@ export function Login() {
     e.preventDefault();
     setBusy(true);
     setError("");
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) setError(error.message);
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    if (error) setError(/invalid login/i.test(error.message) ? t("badLogin") : /fetch/i.test(error.message) ? t("err_network") : error.message);
     setBusy(false);
   }
 
   return (
-    <Card onSubmit={submit}>
-      <div className="eyebrow">{t("workspace")}</div>
-      <h1>{t("loginTitle")}</h1>
-      <p>{t("loginSub")}</p>
-      <label>
-        {t("email")}
-        <input type="email" value={email} onChange={e => setEmail(e.target.value)} required autoComplete="username" />
-      </label>
-      <label>
-        {t("password")}
-        <input type="password" value={password} onChange={e => setPassword(e.target.value)} required autoComplete="current-password" />
-      </label>
-      {error && <div className="error">{error}</div>}
-      <button className="primary full" disabled={busy}>
-        {busy ? t("signingIn") : t("signIn")}
-      </button>
-    </Card>
+    <div className="login">
+      <div className="login-brand">
+        <img src="/logo.jpg" alt="" />
+        <div>
+          <b>{t("company")}</b>
+          <small>{t("appName")}</small>
+        </div>
+      </div>
+      <form className="login-card" onSubmit={submit}>
+        <span className="login-icon"><Lock size={20} /></span>
+        <h1>{t("loginTitle")}</h1>
+        <p>{t("loginSub")}</p>
+        <label className="field">
+          <span className="field-label">{t("email")}</span>
+          <input type="email" value={email} onChange={e => setEmail(e.target.value)} required autoComplete="username" autoFocus />
+        </label>
+        <label className="field">
+          <span className="field-label">{t("password")}</span>
+          <input type="password" value={password} onChange={e => setPassword(e.target.value)} required autoComplete="current-password" />
+        </label>
+        {error && <div className="error-note" role="alert">{error}</div>}
+        <button className="btn primary full big" disabled={busy}>{busy ? t("signingIn") : t("signIn")}</button>
+      </form>
+      <button className="text-btn login-lang" onClick={onLanguage}><Languages size={15} /> {t("language")}</button>
+    </div>
   );
 }
