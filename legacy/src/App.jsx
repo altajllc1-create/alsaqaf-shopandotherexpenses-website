@@ -1,10 +1,18 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Banknote, Languages, LogOut, Menu, ReceiptText, Truck, Users as UsersIcon, Wrench, X } from "lucide-react";
-import { clientError, configError, rpc, supabase } from "./lib.js";
+import { BarChart3, Banknote, Languages, LayoutDashboard, LogOut, Menu, Plus, ReceiptText, Store, Truck, Users as UsersIcon, X } from "lucide-react";
+import { clientError, configError, db, rows, rpc, supabase } from "./lib.js";
 import { I18n, makeT } from "./i18n.js";
+import { AppCtx } from "./appContext.js";
+import { ToastProvider } from "./ui.jsx";
 import { Login } from "./Auth.jsx";
-import { Expenses } from "./Expenses.jsx";
-import { TrucksShops, Users } from "./Screens.jsx";
+import { Dashboard } from "./Dashboard.jsx";
+import { ExpensesPage } from "./Expenses.jsx";
+import { ExpenseForm } from "./ExpenseForm.jsx";
+import { ExpenseDetail } from "./ExpenseDetail.jsx";
+import { TruckDetail, TrucksPage } from "./Trucks.jsx";
+import { ShopsPage } from "./Shops.jsx";
+import { ReportsPage } from "./Reports.jsx";
+import { UsersPage } from "./Users.jsx";
 
 function SetupScreen({ title, children }) {
   return (
@@ -26,16 +34,15 @@ const storedLocale = () => {
   }
 };
 
-const initialLocale = () => {
-  try {
-    return localStorage.getItem("locale") || "en";
-  } catch {
-    return "en";
-  }
-};
+/** "#/trucks/abc?period=month" → { path: "trucks/abc", params } */
+function readHash() {
+  const raw = window.location.hash.replace(/^#\/?/, "");
+  const [path, query] = raw.split("?");
+  return { path: path || "dashboard", params: new URLSearchParams(query || "") };
+}
 
 export default function App() {
-  const [locale, setLocale] = useState(initialLocale);
+  const [locale, setLocale] = useState(() => storedLocale() || "en");
   const t = useMemo(() => makeT(locale), [locale]);
   const i18n = useMemo(() => ({ locale, t }), [locale, t]);
 
@@ -43,8 +50,6 @@ export default function App() {
   const [phase, setPhase] = useState("loading"); // loading | login | context | ready | denied
   const [ctx, setCtx] = useState(null);
   const [error, setError] = useState("");
-  const [page, setPage] = useState("expenses");
-  const [menuOpen, setMenuOpen] = useState(false);
 
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -58,18 +63,14 @@ export default function App() {
 
   const evaluate = useCallback(async s => {
     setSession(s);
-    if (!s) return setPhase("login");
-    setPhase("context"); // password only, no authenticator code (ADR 0020)
+    setPhase(s ? "context" : "login"); // password only, no authenticator code (ADR 0020)
   }, []);
 
   const loadContext = useCallback(async () => {
     try {
       const c = await rpc("my_context");
-      if (!c?.tenant) {
-        setCtx(c);
-        return setPhase("denied");
-      }
       setCtx(c);
+      if (!c?.tenant) return setPhase("denied");
       if (c.profile?.locale && !storedLocale()) setLocale(c.profile.locale);
       setPhase("ready");
     } catch (e) {
@@ -82,7 +83,7 @@ export default function App() {
     if (!supabase) return;
     supabase.auth.getSession().then(({ data }) => evaluate(data.session));
     const { data: sub } = supabase.auth.onAuthStateChange((event, s) => {
-      if (event === "SIGNED_IN" || event === "SIGNED_OUT" || event === "MFA_CHALLENGE_VERIFIED") evaluate(s);
+      if (event === "SIGNED_IN" || event === "SIGNED_OUT") evaluate(s);
     });
     return () => sub.subscription.unsubscribe();
   }, [evaluate]);
@@ -91,14 +92,10 @@ export default function App() {
     if (phase === "context") loadContext();
   }, [phase, loadContext]);
 
-  useEffect(() => {
-    window.scrollTo(0, 0);
-  }, [page]);
-
   async function signOut() {
     await supabase.auth.signOut();
     setCtx(null);
-    setPage("expenses");
+    window.location.hash = "";
   }
 
   function switchLocale() {
@@ -107,12 +104,12 @@ export default function App() {
     if (phase === "ready") rpc("set_my_locale", { p_locale: next }).catch(() => {});
   }
 
-  const wrap = node => <I18n.Provider value={i18n}>{node}</I18n.Provider>;
+  const wrap = node => <I18n.Provider value={i18n}><ToastProvider>{node}</ToastProvider></I18n.Provider>;
 
   if (configError || clientError) {
     return wrap(
       <SetupScreen title="Website configuration error">
-        <p className="error">{configError || clientError}</p>
+        <p className="error-note">{configError || clientError}</p>
         <p>Fix the value in Vercel → Settings → Environment Variables, then redeploy the site.</p>
       </SetupScreen>
     );
@@ -124,85 +121,155 @@ export default function App() {
       </SetupScreen>
     );
   }
-  if (phase === "loading" || phase === "context") return wrap(<div className="loading">Loading workspace…</div>);
-  if (phase === "login") return wrap(<Login />);
+  if (phase === "loading" || phase === "context") return wrap(<div className="loading-screen"><img src="/logo.jpg" alt="" /><span>{t("loading")}</span></div>);
+  if (phase === "login") return wrap(<Login onLanguage={switchLocale} />);
   if (phase === "denied") {
     return wrap(
       <SetupScreen title={t("noAccess")}>
-        <p className="error">{error || t("noAccessMsg")}</p>
-        <button className="primary" onClick={signOut}>{t("signOut")}</button>
+        <p className="error-note">{error || t("noAccessMsg")}</p>
+        <button className="btn primary" onClick={signOut}>{t("signOut")}</button>
       </SetupScreen>
     );
   }
+  return wrap(<Shell ctx={ctx} email={session?.user?.email || ""} signOut={signOut} switchLocale={switchLocale} />);
+}
 
-  const perms = new Set(ctx.permissions || []);
-  const can = p => perms.has(p);
+function Shell({ ctx, email, signOut, switchLocale }) {
+  const i18n = React.useContext(I18n);
+  const { t } = i18n;
+  const perms = useMemo(() => new Set(ctx.permissions || []), [ctx]);
+  const can = useCallback(p => perms.has(p), [perms]);
+
+  const [route, setRoute] = useState(readHash);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const [version, setVersion] = useState(0);
+  const [form, setForm] = useState(null); // { row, prefill }
+  const [detail, setDetail] = useState(null); // expense id
+  const [ref, setRef] = useState({ units: [], vendors: [], categories: [], loaded: false });
+
+  useEffect(() => {
+    const onHash = () => {
+      setRoute(readHash());
+      setMenuOpen(false);
+      window.scrollTo(0, 0);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+
+  // trucks, shops and categories for every form and filter; reloaded after any change
+  useEffect(() => {
+    let live = true;
+    Promise.all([
+      rows(db("expense_category").select("id,key,group,name_en,name_ar,is_active,expense_account_id").order("group").order("name_en")),
+      rows(db("unit").select("id,unit_number,status").is("deleted_at", null).order("unit_number")),
+      rows(db("vendor").select("id,name,phone,is_active").is("deleted_at", null).order("name"))
+    ]).then(([categories, units, vendors]) => live && setRef({ categories, units, vendors, loaded: true }))
+      .catch(() => live && setRef(r => ({ ...r, loaded: true })));
+    return () => { live = false; };
+  }, [version]);
+
+  const go = useCallback((path, params) => {
+    const q = params ? new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString() : "";
+    window.location.hash = `#/${path}${q ? `?${q}` : ""}`;
+  }, []);
+  const changed = useCallback(() => setVersion(v => v + 1), []);
+  const addExpense = useCallback(prefill => setForm({ row: null, prefill }), []);
+  const editExpense = useCallback(row => setForm({ row, prefill: null }), []);
+  const openExpense = useCallback(id => setDetail(id), []);
+
+  // press N anywhere (outside a text field) to add an expense
+  useEffect(() => {
+    const onKey = e => {
+      const tag = (e.target.tagName || "").toLowerCase();
+      if (e.key.toLowerCase() !== "n" || e.ctrlKey || e.metaKey || e.altKey || ["input", "textarea", "select"].includes(tag) || e.target.isContentEditable) return;
+      if (form || detail || !can("expense.create")) return;
+      e.preventDefault();
+      addExpense();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [form, detail, can, addExpense]);
+
+  const app = useMemo(() => ({ ctx, can, ref, version, changed, go, addExpense, editExpense, openExpense }),
+    [ctx, can, ref, version, changed, go, addExpense, editExpense, openExpense]);
+
   const nav = [
+    ["dashboard", t("dashboard"), LayoutDashboard, true],
     ["expenses", t("expenses"), ReceiptText, can("expense.read_all") || can("expense.read_own")],
-    ["trucks", t("trucksShops"), Wrench, can("unit.manage") || can("vendor.manage") || can("expense.read_all")],
+    ["trucks", t("trucks"), Truck, can("expense.read_all")],
+    ["shops", t("shops"), Store, can("expense.read_all")],
+    ["reports", t("reports"), BarChart3, can("expense.read_all")],
     ["users", t("usersTab"), UsersIcon, can("user.manage")]
   ].filter(n => n[3]);
-  const current = nav.some(n => n[0] === page) ? page : nav[0]?.[0];
+  const [section, sub] = route.path.split("/");
+  const current = nav.some(n => n[0] === section) ? section : "dashboard";
 
-  const email = session?.user?.email || "";
-  const go = key => {
-    setPage(key);
-    setMenuOpen(false);
-  };
+  let page;
+  if (current === "expenses") page = <ExpensesPage params={route.params} />;
+  else if (current === "trucks" && sub) page = <TruckDetail id={sub} />;
+  else if (current === "trucks") page = <TrucksPage />;
+  else if (current === "shops") page = <ShopsPage />;
+  else if (current === "reports") page = <ReportsPage />;
+  else if (current === "users") page = <UsersPage />;
+  else page = <Dashboard />;
 
-  return wrap(
-    <div className={menuOpen ? "app-shell menu-open" : "app-shell"}>
-      <header className="topbar">
-        <button className="icon-btn" onClick={() => setMenuOpen(true)} aria-label={t("menu")}><Menu /></button>
-        <div className="topbar-brand">
-          <img src="/logo.jpg" alt="" />
-          <span>ALSAQQAF</span>
-        </div>
-        <button className="icon-btn" onClick={switchLocale} aria-label={t("language")}><Languages /></button>
-      </header>
-      <div className="scrim" onClick={() => setMenuOpen(false)} />
+  const roles = (ctx.roles || []).join(", ").replace(/_/g, " ");
 
-      <aside className="sidebar">
-        <div className="brand">
-          <img src="/logo.jpg" alt="" />
-          <div className="brand-text">
-            <b>ALSAQQAF</b>
-            <small>{t("tagline")}</small>
-          </div>
-          <button className="icon-btn" onClick={() => setMenuOpen(false)} aria-label={t("close")}><X /></button>
-        </div>
-        <div className="nav-label">{t("mainMenu")}</div>
-        <nav>
-          {nav.map(([key, label, Icon]) => (
-            <button key={key} className={current === key ? "nav active" : "nav"} onClick={() => go(key)} aria-current={current === key ? "page" : undefined}>
-              <Icon />
-              {label}
-            </button>
-          ))}
-        </nav>
-        <div className="sidebar-bottom">
-          <div className="user-card">
-            <span className="avatar">{email.charAt(0) || "?"}</span>
+  return (
+    <AppCtx.Provider value={app}>
+      <div className={menuOpen ? "shell menu-open" : "shell"}>
+        <aside className="sidebar">
+          <div className="brand">
+            <img src="/logo.jpg" alt="" />
             <div>
-              <b title={email}>{email}</b>
-              <small>{(ctx.roles || []).join(", ").replace(/_/g, " ")}</small>
+              <b>ALSAQQAF</b>
+              <small>{t("appName")}</small>
+            </div>
+            <button className="icon-btn close-menu" onClick={() => setMenuOpen(false)} aria-label={t("close")}><X size={20} /></button>
+          </div>
+          <nav>
+            {nav.map(([key, label, Icon]) => (
+              <a key={key} href={`#/${key}`} className={current === key ? "nav active" : "nav"} aria-current={current === key ? "page" : undefined}>
+                <Icon size={19} /> {label}
+              </a>
+            ))}
+          </nav>
+          <div className="side-bottom">
+            {(can("fleet.read") || can("payroll.read")) && <div className="side-label">{t("otherSites")}</div>}
+            {can("fleet.read") && <a className="side-link" href="/drivers/"><Truck size={16} /> {t("driversFleet")}</a>}
+            {can("payroll.read") && <a className="side-link" href="/payroll/"><Banknote size={16} /> {t("driverPayments")}</a>}
+            <div className="user-row">
+              <span className="avatar">{email.charAt(0).toUpperCase() || "?"}</span>
+              <div>
+                <b title={email}>{email}</b>
+                <small>{roles}</small>
+              </div>
+            </div>
+            <div className="side-actions">
+              <button className="side-link" onClick={switchLocale}><Languages size={16} /> {t("language")}</button>
+              <button className="side-link" onClick={signOut}><LogOut size={16} /> {t("signOut")}</button>
             </div>
           </div>
-          {can("fleet.read") && <a className="side-action" href="/drivers/"><Truck /> {t("driversFleet")}</a>}
-          {can("payroll.read") && <a className="side-action" href="/payroll/"><Banknote /> {t("driverPayments")}</a>}
-          <button className="side-action" onClick={switchLocale}><Languages /> {t("language")}</button>
-          <button className="side-action" onClick={signOut}><LogOut /> {t("signOut")}</button>
-        </div>
-      </aside>
+        </aside>
+        <div className="scrim" onClick={() => setMenuOpen(false)} />
 
-      <main className="main">
-        <div className="content">
-          {current === "expenses" && <Expenses ctx={ctx} can={can} />}
-          {current === "trucks" && <TrucksShops can={can} />}
-          {current === "users" && <Users />}
-          <footer>{t("company")} · {t("tagline")}</footer>
-        </div>
-      </main>
-    </div>
+        <header className="topbar">
+          <button className="icon-btn" onClick={() => setMenuOpen(true)} aria-label={t("menu")}><Menu size={22} /></button>
+          <span className="topbar-title">{t("appName")}</span>
+          {can("expense.create") ? <button className="btn primary small" onClick={() => addExpense()}><Plus size={16} /> {t("add")}</button> : <span />}
+        </header>
+
+        <main className="main">
+          <div className="content">{page}</div>
+        </main>
+
+
+        {detail && <ExpenseDetail id={detail} onClose={() => setDetail(null)} />}
+        {form && ref.loaded && (
+          <ExpenseForm row={form.row} prefill={form.prefill} onClose={() => setForm(null)} onSaved={() => changed()} />
+        )}
+      </div>
+    </AppCtx.Provider>
   );
 }
