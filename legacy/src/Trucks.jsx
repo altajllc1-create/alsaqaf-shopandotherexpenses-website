@@ -41,7 +41,7 @@ export function TrucksPage() {
   const { t, locale } = useI18n();
   const { can, version, go } = useApp();
   const dash = useLoad(() => rpc("expense_dashboard", { p_today: today() }), [version]);
-  const [sort, setSort] = useState({ key: "year_minor", desc: true });
+  const [sort, setSort] = useState({ key: "unit_number", desc: false });
   const [q, setQ] = useState("");
   const [edit, setEdit] = useState(null);
   const [showRetired, setShowRetired] = useState(false);

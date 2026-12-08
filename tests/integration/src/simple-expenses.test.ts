@@ -93,14 +93,26 @@ describe("simple expenses", () => {
       const e2 = await rpc(client, "api.save_expense($1, $2, $3, true)",
         [e.id, e.version, edit({ ...b0, description: "Brake job + rotors", lines: [{ category_id: co.cat.repairs, unit_price_minor: "15000" }] })]);
       expect(e2).toMatchObject({ status: "paid", total_minor: "15000", paid_minor: "15000", description: "Brake job + rotors", number: e.number });
-      const pays = await client.query("SELECT paid_on FROM app.payment WHERE voided_at IS NULL");
-      expect(pays.rows).toHaveLength(1);
+      // since 20261208100000 the first payment is kept as it was (same date and amount) and the extra $50 is a second payment
+      const pays = await client.query("SELECT paid_on, amount_minor::text AS amount FROM app.payment WHERE voided_at IS NULL ORDER BY created_at");
+      expect(pays.rows.map((r) => r.amount)).toEqual(["10000", "5000"]);
       expect(pays.rows[0].paid_on).toEqual(paidOn);
       await expectBalanced(client, co.tenantId);
 
-      // and back to Not paid with a different amount
+      // a lower amount than what was paid is refused; remove the payments first, then it's Not paid with the new amount
       await co.as();
-      const e3 = await rpc(client, "api.save_expense($1, $2, $3, false)", [e.id, e2.version, edit({ ...b0, lines: [{ category_id: co.cat.repairs, unit_price_minor: "9000" }] })]);
+      expect(await errorCodeOf(client, "SELECT api.save_expense($1, $2, $3, false)",
+        [e.id, e2.version, edit({ ...b0, lines: [{ category_id: co.cat.repairs, unit_price_minor: "9000" }] })])).toBe("23514");
+      await co.as();
+      const live = (await client.query("SELECT id FROM app.payment WHERE voided_at IS NULL")).rows;
+      for (const p of live) {
+        await co.as();
+        await rpc(client, "api.remove_expense_payment($1, $2)", [p.id, "Not paid after all"]);
+      }
+      await co.as();
+      const cur = await rpc(client, "app.expense_json($1)", [e.id]);
+      await co.as();
+      const e3 = await rpc(client, "api.save_expense($1, $2, $3, false)", [e.id, cur.version, edit({ ...b0, lines: [{ category_id: co.cat.repairs, unit_price_minor: "9000" }] })]);
       expect(e3).toMatchObject({ status: "approved", total_minor: "9000", paid_minor: "0" });
       await expectBalanced(client, co.tenantId);
 

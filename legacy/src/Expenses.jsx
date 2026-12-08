@@ -1,10 +1,11 @@
 import React, { useMemo, useState } from "react";
-import { ArrowLeft, FileSpreadsheet, FileText, Paperclip, Pencil, Plus, ReceiptText, RotateCcw, Search, StickyNote, Trash2, X } from "lucide-react";
-import { allRows, byUnitNumber, db, fmtDate, money, periodLabel, periodRange, rows, rpc, yearsBack } from "./lib.js";
+import { ArrowLeft, Banknote, FileSpreadsheet, FileText, Paperclip, Pencil, Plus, ReceiptText, RotateCcw, Search, StickyNote, Trash2, X } from "lucide-react";
+import { addDays, allRows, byUnitNumber, db, fmtDate, money, periodLabel, periodRange, rows, rpc, today, yearsBack } from "./lib.js";
 import { makeT, useI18n } from "./i18n.js";
 import { useApp } from "./appContext.js";
 import { Empty, ErrorNote, PageHeader, Skeleton, useAction, useDebounced, useLoad, useToast } from "./ui.jsx";
 import { canEdit, catText, useDeleteExpense } from "./ExpenseDetail.jsx";
+import { DueText, PayBadge, PaymentForm } from "./Payments.jsx";
 
 const PAGE = 50;
 export const PERIODS = ["all", "week", "lastWeek", "month", "lastMonth", "year", "lastYear", "pickMonth", "pickYear", "custom"];
@@ -12,8 +13,12 @@ const SORTS = {
   newest: [["expense_date", false], ["number", false]],
   oldest: [["expense_date", true], ["number", true]],
   highest: [["total_sort", false], ["expense_date", false]],
-  lowest: [["total_sort", true], ["expense_date", false]]
+  lowest: [["total_sort", true], ["expense_date", false]],
+  owedMost: [["open_sort", false], ["expense_date", true]],
+  dueSoonest: [["due_date", true, true], ["expense_date", true]]
 };
+/** Payment filters (same meaning as api.expense_list_summary p_pay and the Dashboard cards). */
+export const PAY_FILTERS = ["unpaid", "partial", "paid", "overdue", "due_soon", "no_receipt"];
 
 /** Period picker: a preset select plus a month / year / date-range input when needed. */
 export function PeriodPicker({ value, onChange, allowAll = true }) {
@@ -48,7 +53,7 @@ export function PeriodPicker({ value, onChange, allowAll = true }) {
   );
 }
 
-export const EMPTY_FILTERS = { q: "", unit: "", vendor: "", period: { kind: "all", value: "", from: "", to: "" }, sort: "newest" };
+export const EMPTY_FILTERS = { q: "", unit: "", vendor: "", pay: "", period: { kind: "all", value: "", from: "", to: "" }, sort: "newest" };
 
 /** Filters from a route like #/expenses?period=month&unit=… */
 export function filtersFromParams(params) {
@@ -56,6 +61,8 @@ export function filtersFromParams(params) {
   if (params.get("unit")) f.unit = params.get("unit");
   if (params.get("vendor")) f.vendor = params.get("vendor");
   if (params.get("q")) f.q = params.get("q");
+  if (PAY_FILTERS.includes(params.get("pay"))) f.pay = params.get("pay");
+  if (SORTS[params.get("sort")]) f.sort = params.get("sort");
   const p = params.get("period");
   if (p && PERIODS.includes(p)) f.period = { kind: p, value: params.get("value") || "", from: params.get("from") || "", to: params.get("to") || "" };
   return f;
@@ -66,9 +73,10 @@ export function ExpensesPage({ params }) {
   const { can, addExpense } = useApp();
   const initial = useMemo(() => filtersFromParams(params), [params]);
   const [deleted, setDeleted] = useState(false);
+  const pay = initial.pay;
   return (
     <>
-      <PageHeader title={deleted ? t("deletedExpenses") : t("expenses")} sub={deleted ? t("deletedHint") : t("expensesSub")}
+      <PageHeader title={deleted ? t("deletedExpenses") : pay ? t(`title_${pay}`) : t("expenses")} sub={deleted ? t("deletedHint") : pay ? t(`titleSub_${pay}`) : t("expensesSub")}
         back={deleted && <button className="back-link" onClick={() => setDeleted(false)}><ArrowLeft size={16} /> {t("backToExpenses")}</button>}>
         {!deleted && can("expense.create") && <button className="btn primary hide-phone" onClick={() => addExpense()}><Plus size={18} /> {t("addExpense")}</button>}
       </PageHeader>
@@ -83,7 +91,7 @@ export function ExpensesPage({ params }) {
 /**
  * The searchable, filterable expense table. Used on the Expenses page and on each truck's page (fixedUnit).
  */
-export function ExpenseList({ initial = EMPTY_FILTERS, fixedUnit = null, deleted = false, title = null }) {
+export function ExpenseList({ initial = EMPTY_FILTERS, fixedUnit = null, fixedVendor = null, deleted = false, title = null }) {
   const { t, locale } = useI18n();
   const { can, ref, version, changed, openExpense, editExpense } = useApp();
   const toast = useToast();
@@ -91,8 +99,11 @@ export function ExpenseList({ initial = EMPTY_FILTERS, fixedUnit = null, deleted
   const act = useAction();
   const [f, setF] = useState(initial);
   const [page, setPage] = useState(0);
+  const [paying, setPaying] = useState(null);
   const q = useDebounced(f.q.trim(), 250);
   const unit = fixedUnit || f.unit;
+  const vendor = fixedVendor || f.vendor;
+  const now = today();
   const range = periodRange(f.period);
   const set = patch => { setF(s => ({ ...s, ...patch })); setPage(0); };
 
@@ -101,37 +112,51 @@ export function ExpenseList({ initial = EMPTY_FILTERS, fixedUnit = null, deleted
     if (q) qb = qb.ilike("search_text", `%${q.toLowerCase()}%`);
     if (unit === "none") qb = qb.is("unit_id", null);
     else if (unit) qb = qb.eq("unit_id", unit);
-    if (f.vendor) qb = qb.eq("vendor_id", f.vendor);
+    if (vendor) qb = qb.eq("vendor_id", vendor);
     if (range.from) qb = qb.gte("expense_date", range.from);
     if (range.to) qb = qb.lte("expense_date", range.to);
-    for (const [col, asc] of SORTS[f.sort]) qb = qb.order(col, { ascending: asc });
+    if (!deleted && f.pay) {
+      if (f.pay === "paid") qb = qb.eq("status", "paid");
+      else if (f.pay === "partial") qb = qb.eq("status", "partially_paid");
+      else if (f.pay === "no_receipt") qb = qb.eq("attachment_count", 0);
+      else {
+        qb = qb.in("status", ["approved", "partially_paid"]);
+        if (f.pay === "overdue") qb = qb.lt("due_date", now);
+        if (f.pay === "due_soon") qb = qb.gte("due_date", now).lte("due_date", addDays(now, 7));
+      }
+    }
+    for (const [col, asc, nullsLast] of SORTS[f.sort]) qb = qb.order(col, { ascending: asc, ...(nullsLast ? { nullsFirst: false } : {}) });
     return qb;
   };
-  const key = [q, unit, f.vendor, range.from, range.to, f.sort, deleted, version];
+  const key = [q, unit, vendor, f.pay, range.from, range.to, f.sort, deleted, version];
   const list = useLoad(() => rows(applyFilters(db("expense_list").select("*", { count: "exact" })).range(page * PAGE, page * PAGE + PAGE - 1)), [...key, page]);
   const totals = useLoad(async () => {
-    if (deleted || unit === "none") return null;
-    return rpc("expense_totals", { p_q: q || null, p_unit: unit || null, p_vendor: f.vendor || null, p_from: range.from || null, p_to: range.to || null, p_paid: null });
+    if (deleted) return null;
+    return rpc("expense_list_summary", {
+      p_q: q || null, p_unit: unit && unit !== "none" ? unit : null, p_vendor: vendor || null, p_from: range.from || null, p_to: range.to || null,
+      p_pay: f.pay || null, p_today: now, p_no_truck: unit === "none"
+    });
   }, key);
 
   const data = list.data?.data || [];
   const count = list.data?.count ?? 0;
   const pages = Math.max(1, Math.ceil(count / PAGE));
-  const filtered = f.q.trim() || (!fixedUnit && f.unit) || f.vendor || f.period.kind !== "all";
+  const filtered = f.q.trim() || (!fixedUnit && f.unit) || (!fixedVendor && f.vendor) || f.pay || f.period.kind !== "all";
   const units = useMemo(() => [...ref.units].sort(byUnitNumber), [ref.units]);
-  const totalText = totals.data ? money(totals.data.total_minor, locale) : null;
+  const sm = totals.data;
 
   async function exportAs(kind) {
     const ok = await act.run(async () => {
       const te = makeT("en"); // exports are written in English
       const all = await allRows(() => applyFilters(db("expense_list").select("*")));
       const truck = unit && unit !== "none" ? units.find(u => u.id === unit)?.unit_number : null;
-      const shop = f.vendor ? ref.vendors.find(v => v.id === f.vendor)?.name : null;
+      const shop = vendor ? ref.vendors.find(v => v.id === vendor)?.name : null;
       const filters = [
         periodLabel(f.period, te, "en"),
         truck ? `${te("truck")} ${truck}` : unit === "none" ? te("noTruck") : te("allTrucks"),
         shop ? `${te("shop")}: ${shop}` : null,
-        q ? `${te("search")}: "${q}"` : null
+        q ? `${te("search")}: "${q}"` : null,
+        f.pay ? te(`pf_${f.pay}`) : null
       ].filter(Boolean).join(" · ");
       const { exportExpenseList } = await import("./exports.js");
       await exportExpenseList(kind, { rows: all, filters, title: truck ? `${te("truck")} ${truck} — ${te("expenses")}` : te("expenses") });
@@ -155,10 +180,18 @@ export function ExpenseList({ initial = EMPTY_FILTERS, fixedUnit = null, deleted
             <option value="none">{t("noTruck")}</option>
           </select>
         )}
-        <select value={f.vendor} onChange={e => set({ vendor: e.target.value })} aria-label={t("shop")}>
-          <option value="">{t("allShops")}</option>
-          {ref.vendors.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
-        </select>
+        {!fixedVendor && (
+          <select value={f.vendor} onChange={e => set({ vendor: e.target.value })} aria-label={t("shop")}>
+            <option value="">{t("allShops")}</option>
+            {ref.vendors.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+          </select>
+        )}
+        {!deleted && (
+          <select value={f.pay} onChange={e => set({ pay: e.target.value })} aria-label={t("paymentStatus")} className={f.pay ? "on" : ""}>
+            <option value="">{t("pf_all")}</option>
+            {PAY_FILTERS.map(k => <option key={k} value={k}>{t(`pf_${k}`)}</option>)}
+          </select>
+        )}
         <PeriodPicker value={f.period} onChange={period => set({ period })} />
         <select value={f.sort} onChange={e => set({ sort: e.target.value })} aria-label={t("sort")}>
           {Object.keys(SORTS).map(k => <option key={k} value={k}>{t(`sort_${k}`)}</option>)}
@@ -171,7 +204,11 @@ export function ExpenseList({ initial = EMPTY_FILTERS, fixedUnit = null, deleted
           {list.loading && !list.data ? t("loading") : (
             <>
               <b>{count}</b> {count === 1 ? t("expenseOne") : t("expenseMany")}
-              {totalText && <> · {t("totalLabel")} <b className="money">{totalText}</b></>}
+              {sm && <>
+                {" · "}{t("billsTotal")} <b className="money">{money(sm.total_minor, locale)}</b>
+                {" · "}{t("paidLabel")} <b className="money paid">{money(sm.paid_minor, locale)}</b>
+                {" · "}{t("owedLabel")} <b className={BigInt(sm.open_minor) > 0n ? "money owed" : "money"}>{money(sm.open_minor, locale)}</b>
+              </>}
               {f.period.kind !== "all" && <span className="muted"> · {periodLabel(f.period, t, locale)}</span>}
             </>
           )}
@@ -197,10 +234,13 @@ export function ExpenseList({ initial = EMPTY_FILTERS, fixedUnit = null, deleted
               <tr>
                 <th>{t("date")}</th>
                 {!fixedUnit && <th>{t("truck")}</th>}
-                <th>{t("shop")}</th>
+                {!fixedVendor && <th>{t("shop")}</th>}
                 <th>{t("description")}</th>
+                {!deleted && <th>{t("status")}</th>}
                 <th className="center">{t("receiptShort")}</th>
-                <th className="num">{t("amount")}</th>
+                <th className="num">{t("billAmount")}</th>
+                {!deleted && <th className="num c-paid">{t("paidCol")}</th>}
+                {!deleted && <th className="num c-open">{t("remainingCol")}</th>}
                 <th aria-label={t("actions")} />
               </tr>
             </thead>
@@ -209,7 +249,7 @@ export function ExpenseList({ initial = EMPTY_FILTERS, fixedUnit = null, deleted
                 <tr key={x.id} onClick={() => openExpense(x.id)} tabIndex={0} onKeyDown={e => e.key === "Enter" && openExpense(x.id)}>
                   <td className="c-date nowrap">{fmtDate(x.expense_date, locale)}</td>
                   {!fixedUnit && <td className="c-truck">{x.unit_number ? <span className="truck-tag">{x.unit_number}</span> : <span className="muted">—</span>}</td>}
-                  <td className="c-shop">{x.vendor_name || <span className="muted">—</span>}</td>
+                  {!fixedVendor && <td className="c-shop">{x.vendor_name || <span className="muted">—</span>}</td>}
                   <td className="c-desc">
                     <span className="desc">{x.description}</span>
                     <small>
@@ -217,8 +257,19 @@ export function ExpenseList({ initial = EMPTY_FILTERS, fixedUnit = null, deleted
                       {x.notes && <span className="note-flag" title={x.notes}><StickyNote size={12} /> {t("hasNotes")}</span>}
                     </small>
                   </td>
+                  {!deleted && (
+                    <td className="c-status">
+                      <PayBadge status={x.pay_status} />
+                      <DueText due={x.due_date} open={x.open_minor} />
+                    </td>
+                  )}
                   <td className="c-receipt center">{x.attachment_count > 0 ? <span className="clip" title={t("receipts")}><Paperclip size={15} />{x.attachment_count > 1 && x.attachment_count}</span> : <span className="muted">—</span>}</td>
-                  <td className="c-amount num"><b>{money(x.total_minor, locale)}</b></td>
+                  <td className="c-amount num">
+                    <b>{money(x.total_minor, locale)}</b>
+                    {!deleted && BigInt(x.open_minor) > 0n && <small className="open-line">{t("owesShort", { amount: money(x.open_minor, locale) })}</small>}
+                  </td>
+                  {!deleted && <td className="num c-paid">{BigInt(x.paid_minor) > 0n ? money(x.paid_minor, locale) : <span className="muted">—</span>}</td>}
+                  {!deleted && <td className="num c-open">{BigInt(x.open_minor) > 0n ? <b className="owed">{money(x.open_minor, locale)}</b> : <span className="ok-text">{t("paidOff")}</span>}</td>}
                   <td className="c-actions" onClick={e => e.stopPropagation()}>
                     <div className="row-actions">
                       {deleted ? (
@@ -228,6 +279,9 @@ export function ExpenseList({ initial = EMPTY_FILTERS, fixedUnit = null, deleted
                         </button>
                       ) : (
                         <>
+                          {can("payment.record") && BigInt(x.open_minor) > 0n && ["approved", "partially_paid"].includes(x.status) && (
+                            <button className="icon-btn pay" title={t("recordPayment")} aria-label={`${t("recordPayment")} ${x.number}`} onClick={() => setPaying(x)}><Banknote size={16} /></button>
+                          )}
                           {canEdit(x, can) && <button className="icon-btn" title={t("edit")} aria-label={`${t("edit")} ${x.number}`} onClick={() => editExpense(x)}><Pencil size={16} /></button>}
                           {can("expense.void") && <button className="icon-btn danger" title={t("delete")} aria-label={`${t("delete")} ${x.number}`} onClick={() => del.ask(x)}><Trash2 size={16} /></button>}
                         </>
@@ -249,6 +303,7 @@ export function ExpenseList({ initial = EMPTY_FILTERS, fixedUnit = null, deleted
         </div>
       )}
       {del.dialog}
+      {paying && <PaymentForm bill={paying} onClose={() => setPaying(null)} onSaved={changed} />}
     </section>
   );
 }

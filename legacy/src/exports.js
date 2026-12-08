@@ -22,8 +22,14 @@ const detailColumns = [
   { head: "Description", width: 40, get: x => x.description },
   { head: "Notes", width: 30, get: x => x.notes || "" },
   { head: "Receipts", width: 9, get: x => Number(x.attachment_count) || 0 },
-  { head: "Amount", width: 14, money: true, get: x => centsToNumber(x.total_minor) }
-];
+  { head: "Status", width: 14, get: x => PAY_TEXT[x.pay_status] || "" },
+  { head: "Due date", width: 13, get: x => (x.due_date ? fmtDate(x.due_date, "en", { month: "2-digit", day: "2-digit", year: "numeric" }) : "") },
+  { head: "Amount", width: 14, money: x => x.total_minor },
+  { head: "Paid", width: 14, money: x => x.paid_minor },
+  { head: "Remaining", width: 14, money: x => x.open_minor }
+].map(c => (c.money ? { ...c, get: x => centsToNumber(c.money(x) || 0) } : c));
+const PAY_TEXT = { paid: "Paid", partial: "Partially paid", unpaid: "Unpaid" };
+const colTotal = (rows, c) => rows.reduce((s, x) => s + BigInt(c.money(x) || 0), 0n).toString();
 
 // ------------------------------------------------------------- Excel
 
@@ -78,8 +84,7 @@ function addDetailSheet(wb, name, rows, title, scope) {
       if (c.money) cell.numFmt = MONEY_FMT;
     });
   }
-  const total = rows.reduce((s, x) => s + BigInt(x.total_minor), 0n).toString();
-  const tr = ws.addRow(detailColumns.map((c, i) => (i === 0 ? `Total · ${rows.length} expense${rows.length === 1 ? "" : "s"}` : c.money ? centsToNumber(total) : "")));
+  const tr = ws.addRow(detailColumns.map((c, i) => (i === 0 ? `Total · ${rows.length} expense${rows.length === 1 ? "" : "s"}` : c.money ? centsToNumber(colTotal(rows, c)) : "")));
   tr.font = { bold: true };
   tr.eachCell({ includeEmpty: true }, (cell, i) => {
     if (i > detailColumns.length) return;
@@ -167,20 +172,17 @@ const tableStyle = {
 };
 
 function pdfDetail(doc, autoTable, rows, startY) {
-  const total = rows.reduce((s, x) => s + BigInt(x.total_minor), 0n).toString();
-  const cols = detailColumns.filter(c => c.head !== "Expense #");
+  const cols = detailColumns.filter(c => !["Expense #", "Notes"].includes(c.head));
+  const widths = { Date: 54, Truck: 38, "Shop / vendor": 88, Category: 66, Receipts: 40, Status: 62, "Due date": 54, Amount: 62, Paid: 62, Remaining: 62 };
   autoTable(doc, {
     ...tableStyle,
     startY,
     head: [cols.map(c => c.head)],
-    body: rows.map(x => cols.map(c => (c.money ? money(x.total_minor, "en") : c.head === "Receipts" ? (Number(x.attachment_count) ? String(x.attachment_count) : "—") : String(c.get(x) ?? "")))),
+    body: rows.map(x => cols.map(c => (c.money ? money(c.money(x) || 0, "en") : c.head === "Receipts" ? (Number(x.attachment_count) ? String(x.attachment_count) : "—") : String(c.get(x) ?? "")))),
     showFoot: "lastPage",
-    foot: [cols.map((c, i) => (i === 0 ? `Total · ${rows.length}` : c.money ? money(total, "en") : ""))],
-    columnStyles: {
-      0: { cellWidth: 58 }, 1: { cellWidth: 40 }, 2: { cellWidth: 95 }, 3: { cellWidth: 72 },
-      6: { cellWidth: 44, halign: "center" }, 7: { cellWidth: 70, halign: "right" }
-    },
-    didParseCell: d => { if (d.column.index === 7) d.cell.styles.halign = "right"; }
+    foot: [cols.map((c, i) => (i === 0 ? `Total · ${rows.length}` : c.money ? money(colTotal(rows, c), "en") : ""))],
+    columnStyles: Object.fromEntries(cols.map((c, i) => [i, { ...(widths[c.head] ? { cellWidth: widths[c.head] } : {}), ...(c.money ? { halign: "right" } : c.head === "Receipts" ? { halign: "center" } : {}) }])),
+    didParseCell: d => { if (cols[d.column.index]?.money) d.cell.styles.halign = "right"; }
   });
 }
 
