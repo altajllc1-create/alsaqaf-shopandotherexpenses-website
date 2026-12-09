@@ -460,3 +460,18 @@ td.notes { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-sp
   .sticky-2 { position: static; box-shadow: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* ---------------------------------------------------------------- driver notes */
+.tag.note { display: inline-flex; align-items: center; gap: 3px; background: var(--yellow-bg); color: var(--yellow); }
+.tag.note svg { width: 11px; height: 11px; }
+.notes { margin-top: 6px; }
+.notes h3 .tag { margin-left: 8px; }
+.note-add { display: flex; flex-direction: column; align-items: flex-end; gap: 8px; margin-bottom: 12px; }
+.note-add textarea, .note-edit textarea { width: 100%; }
+.note-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 340px; overflow-y: auto; }
+.note { border: 1px solid var(--line, #e3e1d8); border-radius: 8px; padding: 9px 12px; background: var(--surface-2, #faf9f5); }
+.note-meta { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: var(--muted, #6b6a63); }
+.note-actions { display: flex; gap: 2px; }
+.note-body { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-edit { margin-top: 6px; display: flex; flex-direction: column; gap: 8px; }
+.note-edit-actions { display: flex; justify-content: flex-end; gap: 8px; }

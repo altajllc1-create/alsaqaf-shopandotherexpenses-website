@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Download, Eye, EyeOff, Pencil, Plus, Search, Trash2 } from "lucide-react";
+import { AlertTriangle, Download, Eye, EyeOff, Pencil, Plus, Search, StickyNote, Trash2 } from "lucide-react";
 import {
   HIRING, HIRING_COLS, downloadCsv, expiryState, fleet, fmtDate, hiringStatus, maskSsn, run, today, truckLabel
 } from "./lib.js";
@@ -38,6 +38,13 @@ export function Drivers({ can }) {
   const [tick, setTick] = useState(0);
   const drivers = useLoad(() => run(fleet("driver_list").select("*").order("name")), [tick]);
   const trucks = useLoad(() => run(fleet("truck_list").select("*").order("unit_number")), [tick]);
+  const [noteTick, setNoteTick] = useState(0);
+  const noteRows = useLoad(() => run(fleet("driver_note").select("driver_id")), [tick, noteTick]);
+  const noteCount = useMemo(() => {
+    const m = {};
+    for (const r of noteRows.data || []) m[r.driver_id] = (m[r.driver_id] || 0) + 1;
+    return m;
+  }, [noteRows.data]);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [check, setCheck] = useState("");
@@ -138,7 +145,8 @@ export function Drivers({ can }) {
               {shown.map(d => (
                 <tr key={d.id} className={d.active ? "clickable" : "clickable inactive"} onClick={() => setView(d.id)}>
                   <td className="sticky-1 mono">{d.driver_number || "—"}</td>
-                  <td className="sticky-2"><b>{d.name}</b>{!d.active && <span className="tag">Inactive</span>}</td>
+                  <td className="sticky-2"><b>{d.name}</b>{!d.active && <span className="tag">Inactive</span>}
+                    {noteCount[d.id] > 0 && <span className="tag note" title={`${noteCount[d.id]} note${noteCount[d.id] === 1 ? "" : "s"}`}><StickyNote />{noteCount[d.id]}</span>}</td>
                   {HIRING_COLS.map(([k, l]) => (
                     <td key={k}>
                       <StatusSelect label={`${l} for ${d.name}`} value={d[k]} options={STATUS_KEYS} describe={hiringStatus}
@@ -166,7 +174,7 @@ export function Drivers({ can }) {
       </section>
 
       {viewing && (
-        <DriverDetail driver={viewing} can={can} onClose={() => setView(null)} onHiring={(k, v) => setHiring(viewing, k, v)}
+        <DriverDetail driver={viewing} can={can} onNotesChanged={() => setNoteTick(x => x + 1)} onClose={() => setView(null)} onHiring={(k, v) => setHiring(viewing, k, v)}
           onEdit={() => { setForm(viewing); setView(null); }} onDelete={() => { setDel(viewing); setView(null); }} />
       )}
       {form && (
@@ -182,7 +190,7 @@ export function Drivers({ can }) {
   );
 }
 
-function DriverDetail({ driver: d, can, onClose, onHiring, onEdit, onDelete }) {
+function DriverDetail({ driver: d, can, onClose, onHiring, onEdit, onDelete, onNotesChanged }) {
   const manage = can("fleet.manage");
   const rows = [
     ["Driver #", d.driver_number], ["Phone Number", d.phone], ["CDL Number", d.cdl_number], ["CDL State", d.cdl_state],
@@ -222,6 +230,7 @@ function DriverDetail({ driver: d, can, onClose, onHiring, onEdit, onDelete }) {
           )}
         </div>
       </div>
+      <DriverNotes driverId={d.id} manage={manage} onChanged={onNotesChanged} />
       {manage && (
         <div className="modal-actions">
           <button className="btn ghost-danger push" onClick={onDelete}><Trash2 /> Delete</button>
@@ -229,6 +238,81 @@ function DriverDetail({ driver: d, can, onClose, onHiring, onEdit, onDelete }) {
         </div>
       )}
     </Modal>
+  );
+}
+
+function fmtWhen(ts) {
+  return new Date(ts).toLocaleString(undefined, { month: "2-digit", day: "2-digit", year: "numeric", hour: "numeric", minute: "2-digit" });
+}
+
+function DriverNotes({ driverId, manage, onChanged }) {
+  const notes = useLoad(() => run(fleet("driver_note").select("*").eq("driver_id", driverId).order("created_at", { ascending: false })), [driverId]);
+  const [text, setText] = useState("");
+  const [editing, setEditing] = useState(null);
+  const [editText, setEditText] = useState("");
+  const [del, setDel] = useState(null);
+  const act = useAction();
+  const done = () => { notes.reload(); onChanged?.(); };
+
+  async function add(e) {
+    e.preventDefault();
+    const body = text.trim();
+    if (!body || act.busy) return;
+    const ok = await act.run(() => run(fleet("driver_note").insert({ driver_id: driverId, body }).select("id")));
+    if (ok) { setText(""); done(); }
+  }
+  async function saveEdit(n) {
+    const body = editText.trim();
+    if (!body) return act.setError("A note can't be empty. Use Delete to remove it.");
+    const ok = await act.run(() => run(fleet("driver_note").update({ body }).eq("id", n.id).select("id")));
+    if (ok) { setEditing(null); done(); }
+  }
+
+  const list = notes.data || [];
+  return (
+    <div className="notes">
+      <h3>Notes{list.length > 0 && <span className="tag">{list.length}</span>}</h3>
+      {manage && (
+        <form className="note-add" onSubmit={add}>
+          <textarea rows={3} maxLength={5000} placeholder="Write a note about this driver…" value={text} onChange={e => setText(e.target.value)}
+            onKeyDown={e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) add(e); }} aria-label="New note" />
+          <button className="btn primary" disabled={act.busy || !text.trim()}><Plus /> Add note</button>
+        </form>
+      )}
+      <ErrorNote error={notes.error || act.error} />
+      {!notes.loading && !notes.error && !list.length && <p className="muted">No notes yet.</p>}
+      <ul className="note-list">
+        {list.map(n => (
+          <li key={n.id} className="note">
+            <div className="note-meta">
+              <span><b>{n.author_name || "Unknown"}</b> · {fmtWhen(n.created_at)}{n.updated_at && <span className="muted"> · edited {fmtWhen(n.updated_at)}</span>}</span>
+              {manage && editing !== n.id && (
+                <span className="note-actions">
+                  <button type="button" className="icon-btn tiny" aria-label="Edit note" onClick={() => { setEditing(n.id); setEditText(n.body); act.setError(""); }}><Pencil /></button>
+                  <button type="button" className="icon-btn tiny danger" aria-label="Delete note" onClick={() => setDel(n)}><Trash2 /></button>
+                </span>
+              )}
+            </div>
+            {editing === n.id ? (
+              <div className="note-edit">
+                <textarea rows={3} maxLength={5000} value={editText} onChange={e => setEditText(e.target.value)} aria-label="Edit note" autoFocus />
+                <div className="note-edit-actions">
+                  <button type="button" className="btn" onClick={() => setEditing(null)}>Cancel</button>
+                  <button type="button" className="btn primary" disabled={act.busy} onClick={() => saveEdit(n)}>Save</button>
+                </div>
+              </div>
+            ) : (
+              <p className="note-body">{n.body}</p>
+            )}
+          </li>
+        ))}
+      </ul>
+      {del && (
+        <Confirm title="Delete note" confirmLabel="Delete note" onClose={() => setDel(null)}
+          message="Delete this note? This can't be undone."
+          onConfirm={async () => { await run(fleet("driver_note").delete().eq("id", del.id).select("id")); done(); }} />
+      )}
+    </div>
   );
 }
 
