@@ -86,8 +86,7 @@ export const TRUCK_COLS = [
   ["nys_inspection", "NY & KY", ["complete", "pending", "none", "expired"]],
   ["stickers", "Signs", ["installed", "pending", "not_installed"]],
   ["eld", "ELD", ["ready", "pending", "not_ready"]],
-  ["inspection", "Inspection", ["valid", "checking", "pending", "expired", "no_inspection"]],
-  ["insurance", "Insurance", ["valid", "temporary", "pending", "expired"]]
+  ["inspection", "Inspection", ["valid", "checking", "pending", "expired", "no_inspection"]]
 ];
 
 // ------------------------------------------------------------- formatting
