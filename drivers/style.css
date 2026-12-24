@@ -475,3 +475,36 @@ td.notes { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-sp
 .note-body { margin: 4px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .note-edit { margin-top: 6px; display: flex; flex-direction: column; gap: 8px; }
 .note-edit-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* ---------------------------------------------------------------- driver applications */
+.app-stats { margin-bottom: 20px; }
+.nav-count { margin-inline-start: auto; min-width: 22px; padding: 1px 7px; border-radius: 20px; background: #2563eb; color: #fff; font-size: 12px; font-weight: 700; text-align: center; }
+.tag.ok-tag { background: var(--green-bg); color: var(--green); }
+.row-link { padding: 0; border: 0; background: none; font-weight: 600; color: var(--ink); text-align: start; }
+.app-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.app-moves, .app-contact { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.app-contact { margin-top: 14px; }
+.app-contact .btn { max-width: 100%; overflow: hidden; }
+.app-list, .app-history { list-style: none; margin: 0; padding: 0; }
+.app-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 46px; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.app-btns { display: flex; gap: 6px; }
+.app-locked { display: inline-flex; align-items: center; gap: 5px; }
+.app-print { margin-top: 12px; }
+.app-exp { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.app-list .muted, .app-exp .muted, .app-history small { color: var(--muted); }
+.app-photo { display: block; max-width: 100%; max-height: 74vh; margin: 0 auto; border-radius: 8px; }
+.app-history { max-height: 240px; overflow-y: auto; }
+.app-history li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px 12px; padding: 7px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.app-btns { flex-wrap: wrap; justify-content: flex-end; align-items: center; }
+.app-notice { margin: 12px 0 0; padding: 9px 13px; border: 1px solid var(--green-line); border-radius: var(--r-sm); background: var(--green-bg); color: var(--green); font-size: 13.5px; }
+.app-change { display: block; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.app-older { margin-top: 10px; font-size: 13.5px; }
+.app-older summary { padding: 6px 0; cursor: pointer; font-weight: 600; color: var(--accent); }
+.app-older small { display: block; color: var(--muted); }
+.field-bad { color: var(--red); font-weight: 400; }
+.app-edit [aria-invalid="true"] { border-color: var(--red); }
+.app-list .btn { padding: 0 9px; gap: 5px; font-size: 13px; }
+.app-list .app-btns { flex-shrink: 0; gap: 5px; }
+.badge.blue { background: #e3ecf7; color: #2b5587; border-color: #c5d6ea; }
+.app-stats .stat-icon { display: none; }
+.stat.picked { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }

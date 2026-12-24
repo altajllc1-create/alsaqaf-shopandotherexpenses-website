@@ -23,7 +23,7 @@ export function Modal({ title, sub, onClose, children, wide }) {
   );
 }
 
-export function Confirm({ title, message, confirmLabel, onConfirm, onClose }) {
+export function Confirm({ title, message, confirmLabel, onConfirm, onClose, tone = "danger" }) {
   const act = useAction();
   return (
     <Modal title={title} onClose={onClose}>
@@ -31,7 +31,7 @@ export function Confirm({ title, message, confirmLabel, onConfirm, onClose }) {
       <ErrorNote error={act.error} />
       <div className="modal-actions">
         <button type="button" className="btn" onClick={onClose}>Cancel</button>
-        <button type="button" className="btn danger" disabled={act.busy}
+        <button type="button" className={`btn ${tone}`} disabled={act.busy}
           onClick={async () => { if ((await act.run(onConfirm)) !== undefined) onClose(); }}>
           {confirmLabel}
         </button>

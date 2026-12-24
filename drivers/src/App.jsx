@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Banknote, ExternalLink, LayoutDashboard, Link2, LogOut, Menu, ReceiptText, Truck, Users, X } from "lucide-react";
-import { apiRpc, configError, fleetRpc, supabase } from "./lib.js";
+import { Banknote, ExternalLink, FileText, LayoutDashboard, Link2, LogOut, Menu, ReceiptText, Truck, Users, X } from "lucide-react";
+import { apiRpc, configError, fleet, fleetRpc, supabase } from "./lib.js";
 import { Login } from "./Auth.jsx";
 import { Drivers } from "./Drivers.jsx";
 import { Trucks } from "./Trucks.jsx";
+import { Applications } from "./Applications.jsx";
 import { HiringLinks } from "./Links.jsx";
 import { ErrorNote, PageHeader, useLoad } from "./ui.jsx";
 
@@ -11,6 +12,7 @@ const NAV = [
   ["dashboard", "Dashboard", LayoutDashboard],
   ["drivers", "Driver Information", Users],
   ["trucks", "Truck Information", Truck],
+  ["applications", "Driver Applications", FileText],
   ["links", "Hiring Links", Link2]
 ];
 
@@ -95,6 +97,21 @@ export default function App() {
     window.scrollTo(0, 0);
   }, [page]);
 
+  // New applications show up on their own: checked every 10 seconds while the page is open.
+  const reviews = phase === "ready" && (ctx?.permissions || []).includes("applications.manage");
+  const [newApps, setNewApps] = useState(0);
+  const checkApps = useCallback(async () => {
+    const { count, error: e } = await fleet("application").select("id", { count: "exact", head: true }).eq("status", "new");
+    if (!e) setNewApps(count || 0);
+  }, []);
+  useEffect(() => {
+    if (!reviews) return;
+    checkApps();
+    const t = setInterval(() => document.visibilityState === "visible" && checkApps(), 10000);
+    window.addEventListener("focus", checkApps);
+    return () => { clearInterval(t); window.removeEventListener("focus", checkApps); };
+  }, [reviews, checkApps]);
+
   async function signOut() {
     await supabase.auth.signOut();
     setCtx(null);
@@ -141,9 +158,9 @@ export default function App() {
           <button className="icon-btn close" onClick={() => setMenuOpen(false)} aria-label="Close menu"><X /></button>
         </div>
         <nav>
-          {NAV.map(([key, label, Icon]) => (
+          {NAV.filter(n => n[0] !== "applications" || reviews).map(([key, label, Icon]) => (
             <button key={key} className={page === key ? "nav active" : "nav"} onClick={() => go(key)} aria-current={page === key ? "page" : undefined}>
-              <Icon /> {label}
+              <Icon /> {label}{key === "applications" && newApps > 0 && <span className="nav-count" title={`${newApps} new`}>{newApps}</span>}
             </button>
           ))}
         </nav>
@@ -165,6 +182,7 @@ export default function App() {
         {page === "dashboard" && <Dashboard go={go} />}
         {page === "drivers" && <Drivers can={can} />}
         {page === "trucks" && <Trucks can={can} />}
+        {page === "applications" && reviews && <Applications can={can} newCount={newApps} onChanged={checkApps} />}
         {page === "links" && <HiringLinks can={can} />}
       </main>
     </div>

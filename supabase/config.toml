@@ -337,3 +337,11 @@ s3_secret_key = "env(S3_SECRET_KEY)"
 # Setup links are opened before signing in; admin actions check the caller's session themselves.
 [functions.payroll-users]
 verify_jwt = false
+
+# Public driver application form: no sign-in, so the function does its own checks and rate limits.
+[functions.apply]
+verify_jwt = false
+
+# Applicant photos for signed-in owners and managers.
+[functions.application-file]
+verify_jwt = true
