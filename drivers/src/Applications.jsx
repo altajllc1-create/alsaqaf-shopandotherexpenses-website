@@ -20,7 +20,7 @@ const StatusBadge = ({ s }) => <Badge label={STATUS[s][0]} tone={STATUS[s][1]} /
 
 // The easy address drivers get. On this computer it opens the local preview instead.
 const LOCAL = /^(localhost|127\.0\.0\.1|.*\.localhost)$/.test(window.location.hostname);
-const APPLY_LINK = LOCAL ? `http://apply.fasthawksllc.localhost:${window.location.port}` : "https://apply.fasthawksllc.com";
+const APPLY_LINK = LOCAL ? `http://apply.fasthawksllc.localhost:${window.location.port}` : "https://fasthawks.vercel.app";
 
 export function Applications({ can, onChanged, newCount }) {
   const [tick, setTick] = useState(0);
