@@ -18,6 +18,10 @@ const when = ts => ltr(new Date(ts).toLocaleString(undefined, { month: "2-digit"
 const digits = s => (s || "").replace(/\D/g, "");
 const StatusBadge = ({ s }) => <Badge label={STATUS[s][0]} tone={STATUS[s][1]} />;
 
+// The easy address drivers get. On this computer it opens the local preview instead.
+const LOCAL = /^(localhost|127\.0\.0\.1|.*\.localhost)$/.test(window.location.hostname);
+const APPLY_LINK = LOCAL ? `http://apply.fasthawksllc.localhost:${window.location.port}` : "https://apply.fasthawksllc.com";
+
 export function Applications({ can, onChanged, newCount }) {
   const [tick, setTick] = useState(0);
   // newCount is refreshed by the menu every few seconds; when it changes, so does this list.
@@ -28,7 +32,7 @@ export function Applications({ can, onChanged, newCount }) {
   const [open, setOpen] = useState(null);
   const [copied, setCopied] = useState(false);
   const list = apps.data || [];
-  const link = `${window.location.origin}/apply`;
+  const link = APPLY_LINK;
   const reload = () => { setTick(x => x + 1); onChanged(); };
 
   const shown = useMemo(() => {
@@ -46,7 +50,7 @@ export function Applications({ can, onChanged, newCount }) {
         <button className="btn" onClick={async () => { try { await navigator.clipboard.writeText(link); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { window.prompt("Copy this link:", link); } }}>
           <Copy /> {copied ? tr("Copied") : tr("Copy application link")}
         </button>
-        <a className="btn primary" href="/apply" target="_blank" rel="noreferrer"><ExternalLink /> {tr("Open application")}</a>
+        <a className="btn primary" href={APPLY_LINK} target="_blank" rel="noreferrer"><ExternalLink /> {tr("Open application")}</a>
       </PageHeader>
 
       <div className="stats app-stats">
