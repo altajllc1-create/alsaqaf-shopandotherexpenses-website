@@ -42,7 +42,7 @@ const put = (s, kind, bytes = photo, token = s.token) => { const f = new FormDat
 const cdl = `T${stamp}`;
 const signed = () => Object.fromEntries(LEGAL.map(d => [d.doc, { version: d.version, at: new Date().toISOString(), language: "ar" }]));
 const body = (s, form = {}, extra = {}) => ({
-  action: "submit", ...s, language: "ar", no_medical_card: true, certified: true, signature: "data:image/png;base64," + "A".repeat(600), signed: signed(),
+  action: "submit", ...s, language: "ar", certified: true, signature: "data:image/png;base64," + "A".repeat(600), signed: signed(),
   form: { full_name: "Test Applicant", phone: "٧١٦-555-0100", email: "Test@Example.com", address: "1 Test St, Buffalo, NY 14201", cdl_number: cdl, cdl_state: "NY",
     cdl_expiration: "01/31/2030", date_of_birth: "05/20/1985", experience: "", ...form }, ...extra
 });
@@ -55,7 +55,9 @@ ok((await put(s, "cdl_front", photo, "0".repeat(64))).error === "session_expired
 ok((await put(s, "passport")).error === "bad_request", "unknown document type refused");
 for (const k of ["cdl_front", "cdl_back", "ssn_card"]) ok((await put(s, k)).ok, `upload ${k}`);
 ok((await put(s, "cdl_front")).ok, "a photo can be replaced");
-ok((await post(body(s, {}, { no_medical_card: false }))).error === "documents_missing", "medical card required unless told otherwise");
+ok((await post(body(s, {}, { no_medical_card: true }))).error === "documents_missing", "medical card is always required");
+ok((await put(s, "medical_back")).error === "bad_request", "no medical card back");
+ok((await put(s, "medical_front")).ok, "upload medical card");
 const bad = await post(body(s, { phone: "123", cdl_expiration: "02/30/2030", date_of_birth: "01/01/2020", full_name: "محمد علي" }));
 ok(bad.error === "check_form" && ["phone", "cdl_expiration", "date_of_birth", "full_name"].every(k => bad.fields[k]), "server checks the form itself");
 const { psp, ...three } = signed();
@@ -67,7 +69,7 @@ ok(/^FH-\d{6}-[2-9A-Z]{5}$/.test(a.reference || ""), "reference number " + JSON.
 ok(a.reference === b.reference, "double tap makes one application");
 ok((await admin.from("application").select("id").eq("cdl_number", cdl)).data.length === 1, "one row saved");
 ok((await put(s, "cdl_front")).error === "session_expired", "no photo changes after submitting");
-const s2 = await post({ action: "start" }); for (const k of ["cdl_front", "cdl_back", "ssn_card"]) await put(s2, k);
+const s2 = await post({ action: "start" }); for (const k of ["cdl_front", "cdl_back", "medical_front", "ssn_card"]) await put(s2, k);
 ok((await post(body(s2, { cdl_number: cdl.toLowerCase().replace("t", "t-") }))).error === "already_applied", "same CDL cannot have two open applications");
 
 // --- who can see what
@@ -125,12 +127,11 @@ ok((await swap(M, "ssn_card", photo2)) === 403, "manager cannot replace the Soci
 ok((await swap(O, "cdl_front", new TextEncoder().encode("not a photo ".repeat(900)))) === 400, "a non-photo cannot replace a photo");
 ok((await swap(M, "cdl_front", photo2)) === 200 && (await swap(O, "ssn_card", photo2)) === 200 && (await swap(M, "medical_front", photo2)) === 200, "photos replaced and added");
 const now = (await O.from("application_document").select("id, kind").eq("session_id", id)).data, old = (await O.from("application_document_old").select("id, kind, replaced_by").eq("session_id", id)).data;
-ok(now.length === 4 && old.length === 2, "new photos current, earlier ones kept");
+ok(now.length === 4 && old.length === 3, "new photos current, earlier ones kept");
 ok((await file(O, now.find(d => d.kind === "cdl_front").id)).bytes.equals(Buffer.from(photo2)) && (await file(O, old.find(d => d.kind === "cdl_front").id)).bytes.equals(Buffer.from(photo)), "new and earlier photo both open");
 ok((await file(M, old.find(d => d.kind === "ssn_card").id)).status === 403, "manager cannot open the earlier Social Security card");
 await none(D.from("application_document_old").select("id"), "accountant cannot list earlier photos");
 ok((await O.rpc("application_save_document", { p_id: id, p_kind: "cdl_front", p_path: "x", p_mime: "image/jpeg", p_size: 1, p_sha256: "x", p_actor: null, p_actor_name: "x" })).error, "photo records cannot be written directly");
-ok((await O.from("application").select("no_medical_card").eq("id", id).single()).data.no_medical_card === false, "adding a medical card clears 'no medical card'");
 
 // --- unfinished forms are removed, photos included
 await admin.from("application_session").update({ created_at: new Date(Date.now() - 3 * 86400000).toISOString() }).eq("id", s2.session);

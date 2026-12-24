@@ -164,8 +164,7 @@ begin
   if ref is not null then return jsonb_build_object('reference', ref, 'repeat', true); end if;
 
   select coalesce(array_agg(kind), '{}') into kinds from fleet.application_document where session_id = p_session;
-  if not kinds @> array['cdl_front', 'cdl_back', 'ssn_card']::fleet.application_doc[]
-     or not (coalesce((p ->> 'no_medical_card')::boolean, false) or 'medical_front' = any (kinds)) then
+  if not kinds @> array['cdl_front', 'cdl_back', 'medical_front', 'ssn_card']::fleet.application_doc[] then
     raise exception 'documents_missing';
   end if;
 

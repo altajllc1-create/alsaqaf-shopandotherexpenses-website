@@ -83,7 +83,7 @@ async function submit(body: Record<string, any>, req: Request) {
     p: {
       full_name: text("full_name"), phone: formatPhone(phoneDigits(f.phone)), email: text("email").toLowerCase(), address: text("address"),
       cdl_number: text("cdl_number").toUpperCase(), cdl_state: f.cdl_state, cdl_expiration: isoDate(f.cdl_expiration),
-      date_of_birth: isoDate(f.date_of_birth), experience: latinDigits(f.experience).trim(), no_medical_card: body.no_medical_card === true,
+      date_of_birth: isoDate(f.date_of_birth), experience: latinDigits(f.experience).trim(),
       language, signature_png: png
     },
     p_signatures: LEGAL.map((d, i) => {

@@ -10,9 +10,9 @@ import { checkInfo, formatPhone, isoDate, latinDigits, phoneDigits, STATES } fro
 const STATUS = { new: ["New", "blue"], under_review: ["Under review", "yellow"], approved: ["Approved", "green"], rejected: ["Rejected", "red"] };
 const CARDS = [["", "Total applications", Inbox, "blue"], ["new", "New", FolderOpen, "cyan"], ["under_review", "Under review", Clock3, "amber"],
   ["approved", "Approved", CheckCircle2, "green"], ["rejected", "Rejected", Ban, "red"]];
-const DOCS = [["cdl_front", "CDL front"], ["cdl_back", "CDL back"], ["medical_front", "Medical card front"], ["medical_back", "Medical card back"], ["ssn_card", "Social Security card"]];
+const DOCS = [["cdl_front", "CDL front"], ["cdl_back", "CDL back"], ["medical_front", "Medical card"], ["ssn_card", "Social Security card"]];
 const docName = k => tr((DOCS.find(d => d[0] === k) || [k, k])[1]);
-const LIST = "id, reference, status, full_name, phone, email, address, cdl_number, cdl_state, cdl_expiration, date_of_birth, experience, no_medical_card, language, signer_ip, driver_id, submitted_at";
+const LIST = "id, reference, status, full_name, phone, email, address, cdl_number, cdl_state, cdl_expiration, date_of_birth, experience, language, signer_ip, driver_id, submitted_at";
 
 const when = ts => ltr(new Date(ts).toLocaleString(undefined, { month: "2-digit", day: "2-digit", year: "numeric", hour: "numeric", minute: "2-digit" }));
 const digits = s => (s || "").replace(/\D/g, "");
@@ -107,7 +107,7 @@ export function Applications({ can, onChanged, newCount }) {
 }
 
 const FIELDS = { full_name: "Full name", phone: "Phone", email: "Email", address: "Home address", cdl_number: "CDL number", cdl_state: "CDL state",
-  cdl_expiration: "CDL expiration", date_of_birth: "Date of birth", experience: "Trucking experience", no_medical_card: "Has no medical card" };
+  cdl_expiration: "CDL expiration", date_of_birth: "Date of birth", experience: "Trucking experience" };
 // The same wording the driver sees for a bad photo or field.
 const applyMessage = code => TEXT[getLang()].err[code];
 
@@ -252,7 +252,7 @@ function Detail({ app: a, can, onClose, onChanged }) {
                       <button className="btn" disabled={act.busy} onClick={() => openPhoto(d, true)} aria-label={tr("Download {0}", tr(label))}><Download /></button>
                       <button className="btn" disabled={act.busy} onClick={() => pick(k)} aria-label={tr("Replace {0}", tr(label))}><Upload /> {sending === k ? tr("Saving…") : tr("Replace")}</button>
                     </span>
-                    : <span className="app-btns"><span className="muted">{docs.loading ? "…" : k === "medical_front" && a.no_medical_card ? tr("Has no medical card") : tr("Not provided")}</span>
+                    : <span className="app-btns"><span className="muted">{docs.loading ? "…" : tr("Not provided")}</span>
                       {!docs.loading && !locked && <button className="btn" disabled={act.busy} onClick={() => pick(k)} aria-label={tr("Add {0}", tr(label))}><Upload /> {sending === k ? tr("Saving…") : tr("Add photo")}</button>}</span>}
                 </li>
               );
@@ -292,7 +292,7 @@ function Detail({ app: a, can, onClose, onChanged }) {
       {photo && (
         <Modal wide title={docName(photo.kind)} sub={a.full_name} onClose={() => setPhoto(null)}><img className="app-photo" src={photo.url} alt={docName(photo.kind)} /></Modal>
       )}
-      {editing && <EditInfo app={a} hasMedical={(docs.data || []).some(d => d.kind === "medical_front")} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); onChanged(); again(); }} />}
+      {editing && <EditInfo app={a} onClose={() => setEditing(false)} onSaved={() => { setEditing(false); onChanged(); again(); }} />}
       {adding && (
         <Confirm title={tr("Add to driver list")} confirmLabel={tr("Add driver")} tone="primary" onClose={() => setAdding(false)}
           message={<>{tr("Add")} <b>{a.full_name}</b> {tr("to Driver Information as an active driver? Drug test, PSP, MVR and Clearinghouse will start as pending.")}</>}
@@ -302,8 +302,8 @@ function Detail({ app: a, can, onClose, onChanged }) {
   );
 }
 
-function EditInfo({ app: a, hasMedical, onClose, onSaved }) {
-  const [f, setF] = useState(() => Object.fromEntries(Object.keys(FIELDS).map(k => [k, k === "no_medical_card" ? a[k] : a[k] || ""])));
+function EditInfo({ app: a, onClose, onSaved }) {
+  const [f, setF] = useState(() => Object.fromEntries(Object.keys(FIELDS).map(k => [k, a[k] || ""])));
   const [bad, setBad] = useState({});
   const act = useAction();
   const set = (k, v) => { setF(s => ({ ...s, [k]: v })); setBad(({ [k]: _, ...rest }) => rest); };
@@ -316,7 +316,7 @@ function EditInfo({ app: a, hasMedical, onClose, onSaved }) {
     if (Object.keys(problems).length) return;
     const text = k => latinDigits(f[k]).trim().replace(/\s+/g, " ");
     const next = { full_name: text("full_name"), phone: formatPhone(phoneDigits(f.phone)), email: text("email").toLowerCase(), address: text("address"), cdl_number: text("cdl_number").toUpperCase(),
-      cdl_state: f.cdl_state, cdl_expiration: isoDate(us(f.cdl_expiration)), date_of_birth: isoDate(us(f.date_of_birth)), experience: latinDigits(f.experience).trim(), no_medical_card: f.no_medical_card };
+      cdl_state: f.cdl_state, cdl_expiration: isoDate(us(f.cdl_expiration)), date_of_birth: isoDate(us(f.date_of_birth)), experience: latinDigits(f.experience).trim() };
     if (await act.run(() => fleetRpc("application_update", { p_id: a.id, p: next }).then(() => true))) onSaved();
   }
   const field = (k, props = {}, cls) => (
@@ -337,7 +337,6 @@ function EditInfo({ app: a, hasMedical, onClose, onSaved }) {
           {field("date_of_birth", { type: "date" })}
         </div>
         {field("experience")}
-        {!hasMedical && <label className="check-label"><input type="checkbox" checked={f.no_medical_card} onChange={e => set("no_medical_card", e.target.checked)} />{tr("Has no medical card")}</label>}
         <p className="hint">{tr("The driver's original answers stay in the history. The documents they signed don't change.")}</p>
         {a.driver_id && <p className="hint">{tr("This person is already on your driver list. Make the same change in Driver Information.")}</p>}
         <ErrorNote error={act.error} />

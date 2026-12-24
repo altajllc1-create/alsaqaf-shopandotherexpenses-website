@@ -129,7 +129,6 @@ function App() {
   const [form, setForm] = useState({ ...EMPTY, ...saved.form });
   const [errors, setErrors] = useState({});
   const [photos, setPhotos] = useState(saved.photos || {});
-  const [noMedical, setNoMedical] = useState(saved.noMedical || false);
   const [signature, setSignature] = useState("");
   const [signed, setSigned] = useState({});
   const [open, setOpen] = useState(null);
@@ -148,8 +147,8 @@ function App() {
   useEffect(() => {
     if (reference) return sessionStorage.removeItem(KEY);
     const done = Object.fromEntries(Object.entries(photos).filter(([, p]) => p.state === "done").map(([k, p]) => [k, { state: "done", blurry: p.blurry }]));
-    try { sessionStorage.setItem(KEY, JSON.stringify({ lang, step, form, photos: done, noMedical, session: session.current })); } catch { /* private mode */ }
-  }, [lang, step, form, photos, noMedical, reference]);
+    try { sessionStorage.setItem(KEY, JSON.stringify({ lang, step, form, photos: done, session: session.current })); } catch { /* private mode */ }
+  }, [lang, step, form, photos, reference]);
 
   const go = n => { setProblem(""); setStep(n); window.scrollTo(0, 0); };
   const set = (k, v) => {
@@ -198,7 +197,7 @@ function App() {
     }
   }
 
-  const needed = ["cdl_front", "cdl_back", ...(noMedical ? [] : ["medical_front"]), "ssn_card"];
+  const needed = ["cdl_front", "cdl_back", "medical_front", "ssn_card"];
   const have = needed.filter(k => photos[k]?.state === "done").length;
   function finishPhotos() {
     if (Object.values(photos).some(p => p.state === "busy")) return setProblem("waitUpload");
@@ -222,7 +221,7 @@ function App() {
     setBusy(true);
     setProblem("");
     try {
-      const r = await submitApplication({ ...session.current, form, language: lang, no_medical_card: noMedical && !photos.medical_front, certified, signature, signed });
+      const r = await submitApplication({ ...session.current, form, language: lang, certified, signature, signed });
       setReference(r.reference);
       window.scrollTo(0, 0);
     } catch (e) {
@@ -298,11 +297,7 @@ function App() {
                 <div className={have === needed.length ? "tally full" : "tally"} role="status"><Check /> {t.progress(have, needed.length)}</div>
                 <PhotoCard kind="cdl_front" t={t} photo={photos.cdl_front} onFile={addPhoto} />
                 <PhotoCard kind="cdl_back" t={t} photo={photos.cdl_back} onFile={addPhoto} />
-                {!noMedical && <PhotoCard kind="medical_front" t={t} photo={photos.medical_front} onFile={addPhoto} />}
-                {!noMedical && <PhotoCard kind="medical_back" t={t} photo={photos.medical_back} onFile={addPhoto} note={t.ifAny} />}
-                {!photos.medical_front && !photos.medical_back && (
-                  <label className="tick"><input type="checkbox" checked={noMedical} onChange={e => { setNoMedical(e.target.checked); setProblem(""); }} /> {t.noMedical}</label>
-                )}
+                <PhotoCard kind="medical_front" t={t} photo={photos.medical_front} onFile={addPhoto} />
                 <PhotoCard kind="ssn_card" t={t} photo={photos.ssn_card} onFile={addPhoto} />
                 <p className="secure"><Lock /> {t.secure}</p>
                 {problemNote}

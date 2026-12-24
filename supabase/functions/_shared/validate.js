@@ -2,7 +2,7 @@
 export const STATES = ("AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND " +
   "OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY").split(" ");
 export const REQUIRED_DOCS = ["cdl_front", "cdl_back", "ssn_card"];
-export const DOC_KINDS = ["cdl_front", "cdl_back", "medical_front", "medical_back", "ssn_card"];
+export const DOC_KINDS = ["cdl_front", "cdl_back", "medical_front", "ssn_card"];
 
 /** Arabic keyboards type ٠-٩; keep everything in 0-9. */
 export const latinDigits = s => String(s ?? "")
