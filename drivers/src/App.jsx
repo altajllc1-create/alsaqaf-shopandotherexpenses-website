@@ -1,48 +1,26 @@
-import React, { useCallback, useEffect, useState } from "react";
-import { Banknote, ExternalLink, FileText, LayoutDashboard, Link2, LogOut, Menu, ReceiptText, Truck, Users, X } from "lucide-react";
-import { apiRpc, configError, fleet, fleetRpc, supabase } from "./lib.js";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Banknote, BarChart3, ExternalLink, FileText, History, Keyboard, LayoutDashboard, Link2, LogOut, Menu, Moon, Plus, ReceiptText, Rows3, Search, ShieldCheck, Sun, Truck, Users, X } from "lucide-react";
+import { apiRpc, configError, fleet, run, supabase } from "./lib.js";
 import { Login } from "./Auth.jsx";
 import { Drivers } from "./Drivers.jsx";
 import { Trucks } from "./Trucks.jsx";
 import { Applications } from "./Applications.jsx";
 import { HiringLinks } from "./Links.jsx";
-import { ErrorNote, PageHeader, useLoad } from "./ui.jsx";
+import { Modal, useLoad } from "./ui.jsx";
+import { Access, Activity, Dashboard, Notifications, Palette, Reports, expirations, usePref } from "./premium.jsx";
 
 const NAV = [
   ["dashboard", "Dashboard", LayoutDashboard],
   ["drivers", "Driver Information", Users],
   ["trucks", "Truck Information", Truck],
   ["applications", "Driver Applications", FileText],
-  ["links", "Hiring Links", Link2]
+  ["links", "Hiring Links", Link2],
+  ["reports", "Reports", BarChart3],
+  ["activity", "Activity", History],
+  ["access", "Roles & Access", ShieldCheck]
 ];
 
-function Dashboard({ go }) {
-  const d = useLoad(() => fleetRpc("dashboard"), []);
-  const v = d.data || {};
-  const stats = [
-    ["Total Drivers", v.drivers, "drivers"],
-    ["Active Drivers", v.active_drivers, "drivers"],
-    ["Total Trucks", v.trucks, "trucks"],
-    ["Available Trucks", v.available_trucks, "trucks"],
-    ["Pending Hiring Requirements", v.pending_requirements, "drivers",
-      v.drivers_with_pending ? `${v.drivers_with_pending} driver${v.drivers_with_pending === 1 ? "" : "s"} with open items` : "All caught up"]
-  ];
-  return (
-    <>
-      <PageHeader title="Dashboard" sub="Drivers, trucks and hiring at a glance." />
-      <ErrorNote error={d.error} />
-      <div className="stats">
-        {stats.map(([label, value, to, note], i) => (
-          <button key={label} className={i === 4 && value ? "stat attention" : "stat"} onClick={() => go(to)}>
-            <span className="stat-label">{label}</span>
-            <span className="stat-value">{d.loading && value === undefined ? "–" : value ?? 0}</span>
-            {note && <span className="stat-note">{note}</span>}
-          </button>
-        ))}
-      </div>
-    </>
-  );
-}
+const EMPTY = { drivers: [], trucks: [], items: [] };
 
 export default function App() {
   const [phase, setPhase] = useState("loading");
@@ -86,7 +64,7 @@ export default function App() {
   useEffect(() => {
     const onHash = () => {
       const h = window.location.hash.slice(1);
-      if (NAV.some(n => n[0] === h)) setPage(h);
+      if (NAV.some(n => n[0] === h)) { setIntent(x => ({ n: x.n + 1 })); setPage(h); }
     };
     window.addEventListener("hashchange", onHash);
     return () => window.removeEventListener("hashchange", onHash);
@@ -112,6 +90,51 @@ export default function App() {
     return () => { clearInterval(t); window.removeEventListener("focus", checkApps); };
   }, [reviews, checkApps]);
 
+  // One shared copy of the lists feeds the dashboard, reminders, search and reports.
+  const ready = phase === "ready";
+  const lists = useLoad(async () => {
+    if (!ready) return null;
+    const [drivers, trucks] = await Promise.all([run(fleet("driver_list").select("*").order("name")), run(fleet("truck_list").select("*").order("unit_number"))]);
+    return { drivers, trucks, items: expirations(drivers, trucks) };
+  }, [ready, page]);
+  const data = lists.data || EMPTY;
+
+  const [theme, setTheme] = usePref("theme", window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  const [compact, setCompact] = usePref("compact", false);
+  useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
+  const [intent, setIntent] = useState({ n: 0 });
+  const [finding, setFinding] = useState(false);
+  const [help, setHelp] = useState(false);
+  const go = useCallback((key, extra) => {
+    setIntent(x => ({ ...extra, n: x.n + 1 }));
+    setPage(key);
+    setMenuOpen(false);
+  }, []);
+  const manages = (ctx?.permissions || []).includes("fleet.manage");
+  const seesLog = manages || (ctx?.permissions || []).includes("audit.read");
+  const pages = useMemo(() => NAV.filter(n => (n[0] !== "applications" || reviews) && (n[0] !== "activity" || seesLog)), [reviews, seesLog]);
+  const actions = useMemo(() => [
+    ...(manages ? [{ label: "Add driver", Icon: Plus, run: () => go("drivers", { add: true }) }, { label: "Add truck", Icon: Plus, run: () => go("trucks", { add: true }) }] : []),
+    { label: theme === "dark" ? "Switch to light mode" : "Switch to dark mode", Icon: theme === "dark" ? Sun : Moon, run: () => setTheme(theme === "dark" ? "light" : "dark") }
+  ], [manages, theme, go, setTheme]);
+  const keys = useRef(null);
+  keys.current = e => {
+    if (!ready) return;
+    const modal = document.querySelector(".modal-backdrop");
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); if (!modal) setFinding(true); return; }
+    if (modal || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
+    if (e.key === "/") { e.preventDefault(); setFinding(true); }
+    else if (e.key === "?") setHelp(true);
+    else if (e.key === "n" && manages) { e.preventDefault(); go("drivers", { add: true }); }
+    else if (e.key === "t" && manages) { e.preventDefault(); go("trucks", { add: true }); }
+    else if (pages[Number(e.key) - 1]) go(pages[Number(e.key) - 1][0]);
+  };
+  useEffect(() => {
+    const f = e => keys.current(e);
+    window.addEventListener("keydown", f);
+    return () => window.removeEventListener("keydown", f);
+  }, []);
+
   async function signOut() {
     await supabase.auth.signOut();
     setCtx(null);
@@ -134,10 +157,6 @@ export default function App() {
 
   const perms = new Set(ctx.permissions || []);
   const can = p => perms.has(p);
-  const go = key => {
-    setPage(key);
-    setMenuOpen(false);
-  };
   const email = session?.user?.email || "";
 
   return (
@@ -158,15 +177,15 @@ export default function App() {
           <button className="icon-btn close" onClick={() => setMenuOpen(false)} aria-label="Close menu"><X /></button>
         </div>
         <nav>
-          {NAV.filter(n => n[0] !== "applications" || reviews).map(([key, label, Icon]) => (
-            <button key={key} className={page === key ? "nav active" : "nav"} onClick={() => go(key)} aria-current={page === key ? "page" : undefined}>
+          {pages.map(([key, label, Icon]) => (
+            <button key={key} title={label} className={page === key ? "nav active" : "nav"} onClick={() => go(key)} aria-current={page === key ? "page" : undefined}>
               <Icon /> {label}{key === "applications" && newApps > 0 && <span className="nav-count" title={`${newApps} new`}>{newApps}</span>}
             </button>
           ))}
         </nav>
         <div className="sidebar-foot">
-          <a className="side-link" href="/"><ReceiptText /> Expenses website <ExternalLink className="tail" /></a>
-          {can("payroll.read") && <a className="side-link" href="/payroll/"><Banknote /> Driver Payments <ExternalLink className="tail" /></a>}
+          <a className="side-link" href="/" title="Expenses website"><ReceiptText /> Expenses website <ExternalLink className="tail" /></a>
+          {can("payroll.read") && <a className="side-link" href="/payroll/" title="Driver Payments"><Banknote /> Driver Payments <ExternalLink className="tail" /></a>}
           <div className="user">
             <span className="avatar">{email.charAt(0) || "?"}</span>
             <div>
@@ -174,17 +193,39 @@ export default function App() {
               <small>{(ctx.roles || []).join(", ").replace(/_/g, " ")}</small>
             </div>
           </div>
-          <button className="side-link" onClick={signOut}><LogOut /> Sign out</button>
+          <button className="side-link" title="Sign out" onClick={signOut}><LogOut /> Sign out</button>
         </div>
       </aside>
 
-      <main className="main">
-        {page === "dashboard" && <Dashboard go={go} />}
-        {page === "drivers" && <Drivers can={can} />}
-        {page === "trucks" && <Trucks can={can} />}
+      <main className={compact ? "main compact" : "main"}>
+        <div className="appbar">
+          <button className="find" onClick={() => setFinding(true)}><Search /><span>Search drivers, trucks, pages…</span><kbd>Ctrl K</kbd></button>
+          <span className="gap" />
+          <button className="icon-btn hide-sm" title="Keyboard shortcuts" aria-label="Keyboard shortcuts" onClick={() => setHelp(true)}><Keyboard /></button>
+          <button className="icon-btn hide-sm" title={compact ? "Comfortable rows" : "Compact rows"} aria-label="Compact rows" aria-pressed={compact} onClick={() => setCompact(!compact)}><Rows3 /></button>
+          <button className="icon-btn" title={theme === "dark" ? "Light mode" : "Dark mode"} aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <Sun /> : <Moon />}</button>
+          <Notifications items={data.items} go={go} />
+        </div>
+        {page === "dashboard" && <Dashboard go={go} data={data} loading={!lists.data && !lists.error} error={lists.error} canLog={seesLog} />}
+        {page === "drivers" && <Drivers key={intent.n} intent={intent} go={go} can={can} onChanged={lists.reload} canLog={seesLog} />}
+        {page === "trucks" && <Trucks key={intent.n} intent={intent} go={go} can={can} onChanged={lists.reload} canLog={seesLog} />}
+        {page === "reports" && <Reports data={data} loading={!lists.data && !lists.error} error={lists.error} />}
+        {page === "activity" && seesLog && <Activity />}
+        {page === "access" && <Access ctx={ctx} can={can} />}
         {page === "applications" && reviews && <Applications can={can} newCount={newApps} onChanged={checkApps} />}
         {page === "links" && <HiringLinks can={can} />}
       </main>
+      {finding && <Palette drivers={data.drivers} trucks={data.trucks} pages={pages} actions={actions} go={go} onClose={() => setFinding(false)} />}
+      {help && (
+        <Modal title="Keyboard shortcuts" onClose={() => setHelp(false)}>
+          <dl className="keys">
+            <dt><kbd>Ctrl K</kbd> <kbd>/</kbd></dt><dd>Search everything</dd>
+            {manages && <><dt><kbd>N</kbd></dt><dd>Add driver</dd><dt><kbd>T</kbd></dt><dd>Add truck</dd></>}
+            {pages.map((p, i) => <React.Fragment key={p[0]}><dt><kbd>{i + 1}</kbd></dt><dd>{p[1]}</dd></React.Fragment>)}
+            <dt><kbd>Esc</kbd></dt><dd>Close a window</dd>
+          </dl>
+        </Modal>
+      )}
     </div>
   );
 }

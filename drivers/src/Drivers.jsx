@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Download, Eye, EyeOff, Pencil, Plus, Search, StickyNote, Trash2 } from "lucide-react";
+import { AlertTriangle, Copy, Download, MessageSquare, Phone, Eye, EyeOff, Pencil, Plus, Search, StickyNote, Trash2 } from "lucide-react";
 import {
   HIRING, HIRING_COLS, downloadCsv, expiryState, fleet, fmtDate, hiringStatus, maskSsn, run, today, truckLabel
 } from "./lib.js";
-import { Badge, Confirm, ErrorNote, Modal, PageHeader, SortTh, StatusSelect, sortRows, useAction, useLoad } from "./ui.jsx";
+import { Badge, Confirm, ErrorNote, Modal, PageHeader, Chips, Dash, Facts, Section, SortHead, StatusSelect, sortRows, useAction, useLoad } from "./ui.jsx";
+import { ActivityList, Columns, ExpiryFilter, matchesExpiry } from "./premium.jsx";
 
 const STATUS_KEYS = HIRING.map(h => h[0]);
 const statusOrder = v => STATUS_KEYS.indexOf(v);
@@ -33,7 +34,9 @@ function SsnCell({ driver, canSee }) {
   );
 }
 
-export function Drivers({ can }) {
+const COLUMNS = ["Driver", "Truck", ...HIRING_COLS.map(c => c[1]), "CDL", "Medical card", "Birth date & SSN"];
+
+export function Drivers({ can, intent = {}, go, onChanged, canLog }) {
   const manage = can("fleet.manage");
   const [tick, setTick] = useState(0);
   const drivers = useLoad(() => run(fleet("driver_list").select("*").order("name")), [tick]);
@@ -48,14 +51,15 @@ export function Drivers({ can }) {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
   const [check, setCheck] = useState("");
-  const [active, setActive] = useState("active");
+  const [active, setActive] = useState(intent.active || "active");
+  const [exp, setExp] = useState("");
   const [sort, setSort] = useState({ key: "driver_number", dir: "asc" });
-  const [form, setForm] = useState(null);
-  const [view, setView] = useState(null);
+  const [form, setForm] = useState(intent.add && manage ? {} : null);
+  const [view, setView] = useState(intent.open || null);
   const [del, setDel] = useState(null);
   const [local, setLocal] = useState({});
   const act = useAction();
-  const reload = () => setTick(x => x + 1);
+  const reload = () => { setTick(x => x + 1); onChanged?.(); };
 
   useEffect(() => setLocal({}), [drivers.data]);
   const list = useMemo(() => (drivers.data || []).map(d => ({ ...d, ...local[d.id] })), [drivers.data, local]);
@@ -66,18 +70,21 @@ export function Drivers({ can }) {
     const filtered = list.filter(d => {
       if (active === "active" && !d.active) return false;
       if (active === "inactive" && d.active) return false;
-      if (needle && ![d.name, d.driver_number, d.unit_number, d.cdl_number].some(v => (v || "").toLowerCase().includes(needle))) return false;
+      if (needle && ![d.name, d.driver_number, d.unit_number, d.cdl_number, d.phone, d.vin].some(v => (v || "").toLowerCase().includes(needle))) return false;
+      if (!matchesExpiry(exp, d.cdl_expiration, d.medical_card_expiration)) return false;
+      if (status === "open") return cols.some(c => d[c] === "pending" || d[c] === "incomplete");
       if (status === "complete") return cols.every(c => d[c] === "complete" || (!check && d[c] === "not_required"));
       if (status) return cols.some(c => d[c] === status);
       return true;
     });
     return sortRows(filtered, sort, (r, k) => (HIRING_COLS.some(c => c[0] === k) ? statusOrder(r[k]) : r[k]));
-  }, [list, q, status, check, active, sort]);
+  }, [list, q, status, check, active, sort, exp]);
 
   async function setHiring(d, col, value) {
     setLocal(l => ({ ...l, [d.id]: { ...l[d.id], [col]: value } }));
     const ok = await act.run(() => run(fleet("driver").update({ [col]: value }).eq("id", d.id).select("id")));
     if (!ok) setLocal(l => ({ ...l, [d.id]: { ...l[d.id], [col]: d[col] } }));
+    else onChanged?.();
   }
 
   function exportCsv() {
@@ -90,6 +97,7 @@ export function Drivers({ can }) {
   }
 
   const counts = { all: list.length, active: list.filter(d => d.active).length };
+  const live = list.filter(x => (active === "all" ? true : active === "active" ? x.active : !x.active));
   const viewing = view && list.find(d => d.id === view);
 
   return (
@@ -100,6 +108,11 @@ export function Drivers({ can }) {
       </PageHeader>
 
       <section className="panel">
+        <Chips items={[
+          ["expired", live.filter(x => matchesExpiry("expired", x.cdl_expiration, x.medical_card_expiration)).length, "red", exp === "expired", () => setExp(exp === "expired" ? "" : "expired")],
+          ["expiring in 30 days", live.filter(x => matchesExpiry("soon", x.cdl_expiration, x.medical_card_expiration)).length, "yellow", exp === "soon", () => setExp(exp === "soon" ? "" : "soon")],
+          ["with open hiring checks", live.filter(x => HIRING_COLS.some(([k]) => x[k] === "pending" || x[k] === "incomplete")).length, "yellow", status === "open", () => setStatus(status === "open" ? "" : "open")]
+        ]} />
         <div className="toolbar">
           <div className="search">
             <Search />
@@ -107,6 +120,7 @@ export function Drivers({ can }) {
           </div>
           <select value={status} onChange={e => setStatus(e.target.value)} aria-label="Hiring status">
             <option value="">Any hiring status</option>
+            <option value="open">Open (pending or incomplete)</option>
             {HIRING.map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
           <select value={check} onChange={e => setCheck(e.target.value)} aria-label="Hiring check">
@@ -118,51 +132,44 @@ export function Drivers({ can }) {
             <option value="inactive">Inactive drivers</option>
             <option value="all">All drivers</option>
           </select>
+          <ExpiryFilter value={exp} onChange={setExp} />
+          {(q || status || check || exp || active !== "active") && <button className="btn" onClick={() => { setQ(""); setStatus(""); setCheck(""); setExp(""); setActive("active"); }}>Clear</button>}
+          <Columns table="drivers" names={COLUMNS} locked={1} />
           <span className="count">{shown.length} shown</span>
         </div>
         <ErrorNote error={drivers.error || trucks.error || act.error} />
 
         <div className="table-wrap">
-          <table className="sheet">
+          <table className="fit cards tbl-drivers">
             <thead>
               <tr>
-                <SortTh k="driver_number" sort={sort} setSort={setSort} className="sticky-1">Driver #</SortTh>
-                <SortTh k="name" sort={sort} setSort={setSort} className="sticky-2">Driver Name</SortTh>
-                {HIRING_COLS.map(([k, l]) => <SortTh key={k} k={k} sort={sort} setSort={setSort}>{l}</SortTh>)}
-                <SortTh k="phone" sort={sort} setSort={setSort}>Phone Number</SortTh>
-                <SortTh k="cdl_number" sort={sort} setSort={setSort}>CDL Number</SortTh>
-                <SortTh k="cdl_state" sort={sort} setSort={setSort}>CDL State</SortTh>
-                <SortTh k="date_of_birth" sort={sort} setSort={setSort}>Date of Birth</SortTh>
-                <SortTh k="cdl_expiration" sort={sort} setSort={setSort}>CDL Expiration</SortTh>
-                <SortTh k="medical_card_expiration" sort={sort} setSort={setSort}>Medical Card Exp.</SortTh>
-                <th>SSN</th>
-                <SortTh k="unit_number" sort={sort} setSort={setSort}>Assigned Unit</SortTh>
-                <SortTh k="vin" sort={sort} setSort={setSort}>VIN</SortTh>
-                <SortTh k="year" sort={sort} setSort={setSort}>Year</SortTh>
+                <SortHead cols={[["driver_number", "#"], ["name", "Driver"], ["phone", "Phone"]]} sort={sort} setSort={setSort} />
+                <SortHead cols={[["unit_number", "Unit"], ["year", "Year"], ["vin", "VIN"]]} sort={sort} setSort={setSort} />
+                {HIRING_COLS.map(c => <SortHead key={c[0]} cols={[c]} sort={sort} setSort={setSort} />)}
+                <SortHead cols={[["cdl_number", "CDL"], ["cdl_state", "State"], ["cdl_expiration", "Expires"]]} sort={sort} setSort={setSort} />
+                <SortHead cols={[["medical_card_expiration", "Medical exp."]]} sort={sort} setSort={setSort} />
+                <SortHead cols={[["date_of_birth", "Birth date, SSN"]]} sort={sort} setSort={setSort} />
               </tr>
             </thead>
             <tbody>
               {shown.map(d => (
                 <tr key={d.id} className={d.active ? "clickable" : "clickable inactive"} onClick={() => setView(d.id)}>
-                  <td className="sticky-1 mono">{d.driver_number || "—"}</td>
-                  <td className="sticky-2"><b>{d.name}</b>{!d.active && <span className="tag">Inactive</span>}
-                    {noteCount[d.id] > 0 && <span className="tag note" title={`${noteCount[d.id]} note${noteCount[d.id] === 1 ? "" : "s"}`}><StickyNote />{noteCount[d.id]}</span>}</td>
+                  <td><div className="who"><span className="num">{d.driver_number || "—"}</span><div>
+                    <b>{d.name}</b>{!d.active && <span className="tag">Inactive</span>}
+                    {noteCount[d.id] > 0 && <span className="tag note" title={`${noteCount[d.id]} note${noteCount[d.id] === 1 ? "" : "s"}`}><StickyNote />{noteCount[d.id]}</span>}
+                    <small>{d.phone || "No phone"}</small></div></div></td>
+                  <td><div>{d.unit_number ? <><b>{d.unit_number}</b>{d.year && <span className="soft"> · {d.year}</span>}</> : <span className="muted">Unassigned</span>}{d.truck_shared && <span className="tag warn">Shared</span>}
+                    {d.vin && <small className="mono">{d.vin}</small>}</div></td>
                   {HIRING_COLS.map(([k, l]) => (
                     <td key={k}>
                       <StatusSelect label={`${l} for ${d.name}`} value={d[k]} options={STATUS_KEYS} describe={hiringStatus}
                         disabled={!manage} onChange={v => setHiring(d, k, v)} />
                     </td>
                   ))}
-                  <td className="nowrap">{d.phone || <span className="muted">—</span>}</td>
-                  <td className="mono">{d.cdl_number || <span className="muted">—</span>}</td>
-                  <td>{d.cdl_state || <span className="muted">—</span>}</td>
-                  <td className="nowrap">{d.date_of_birth ? fmtDate(d.date_of_birth) : <span className="muted">—</span>}</td>
-                  <td className="nowrap"><Expiry date={d.cdl_expiration} /></td>
-                  <td className="nowrap"><Expiry date={d.medical_card_expiration} /></td>
-                  <td className="nowrap"><SsnCell driver={d} canSee={can("driver.ssn")} /></td>
-                  <td>{d.unit_number ? <b>{d.unit_number}</b> : <span className="muted">Unassigned</span>}{d.truck_shared && <span className="tag warn">Shared</span>}</td>
-                  <td className="mono">{d.vin || <span className="muted">—</span>}</td>
-                  <td>{d.year || <span className="muted">—</span>}</td>
+                  <td><div><span className="mono">{d.cdl_number || <Dash />}</span>{d.cdl_state && <span className="soft"> {d.cdl_state}</span>}
+                    <small><Expiry date={d.cdl_expiration} /></small></div></td>
+                  <td><Expiry date={d.medical_card_expiration} /></td>
+                  <td><div>{d.date_of_birth ? fmtDate(d.date_of_birth) : <Dash />}<small><SsnCell driver={d} canSee={can("driver.ssn")} /></small></div></td>
                 </tr>
               ))}
             </tbody>
@@ -174,7 +181,7 @@ export function Drivers({ can }) {
       </section>
 
       {viewing && (
-        <DriverDetail driver={viewing} can={can} onNotesChanged={() => setNoteTick(x => x + 1)} onClose={() => setView(null)} onHiring={(k, v) => setHiring(viewing, k, v)}
+        <DriverDetail driver={viewing} go={go} canLog={canLog} can={can} onNotesChanged={() => setNoteTick(x => x + 1)} onClose={() => setView(null)} onHiring={(k, v) => setHiring(viewing, k, v)}
           onEdit={() => { setForm(viewing); setView(null); }} onDelete={() => { setDel(viewing); setView(null); }} />
       )}
       {form && (
@@ -190,47 +197,41 @@ export function Drivers({ can }) {
   );
 }
 
-function DriverDetail({ driver: d, can, onClose, onHiring, onEdit, onDelete, onNotesChanged }) {
+function DriverDetail({ go, canLog, driver: d, can, onClose, onHiring, onEdit, onDelete, onNotesChanged }) {
   const manage = can("fleet.manage");
-  const rows = [
-    ["Driver #", d.driver_number], ["Phone Number", d.phone], ["CDL Number", d.cdl_number], ["CDL State", d.cdl_state],
-    ["Date of Birth", fmtDate(d.date_of_birth)], ["CDL Expiration", <Expiry key="c" date={d.cdl_expiration} />],
-    ["Medical Card Expiration", <Expiry key="m" date={d.medical_card_expiration} />], ["SSN", <SsnCell key="s" driver={d} canSee={can("driver.ssn")} />]
-  ];
+  const alerts = [["CDL", d.cdl_expiration], ["Medical card", d.medical_card_expiration]].filter(x => expiryState(x[1]));
   return (
-    <Modal title={d.name} sub={d.active ? "Active driver" : "Inactive driver"} onClose={onClose} wide>
-      <h3>Hiring checks</h3>
-      <div className="checks">
-        {HIRING_COLS.map(([k, l]) => (
-          <div key={k} className="check">
-            <span>{l}</span>
-            <StatusSelect label={l} value={d[k]} options={STATUS_KEYS} describe={hiringStatus} disabled={!manage} onChange={v => onHiring(k, v)} />
+    <Modal title={d.name} sub={[d.active ? "Active driver" : "Inactive driver", d.driver_number && `Driver # ${d.driver_number}`, d.unit_number && `Unit ${d.unit_number}`].filter(Boolean).join(" · ")} onClose={onClose} wide>
+      <div className="profile">
+        {alerts.length > 0 && <div className="profile-alert">{alerts.map(([l, x]) => (
+          <Badge key={l} tone={expiryState(x) === "expired" ? "red" : "yellow"} label={`${l} ${expiryState(x) === "expired" ? "expired" : "expires"} ${fmtDate(x)}`} />))}</div>}
+        <Section title="Hiring checks" className="whole">
+          <div className="checks">
+            {HIRING_COLS.map(([k, l]) => (
+              <div key={k} className="check"><span>{l}</span>
+                <StatusSelect label={l} value={d[k]} options={STATUS_KEYS} describe={hiringStatus} disabled={!manage} onChange={v => onHiring(k, v)} /></div>
+            ))}
           </div>
-        ))}
+        </Section>
+        <Section title="Driver">
+          <Facts rows={[["Driver #", d.driver_number], ["Phone Number", d.phone], ["Date of Birth", fmtDate(d.date_of_birth)], ["SSN", <SsnCell key="s" driver={d} canSee={can("driver.ssn")} />]]} />
+          {d.phone && <div className="profile-actions">
+            <a className="btn" href={`tel:${d.phone}`}><Phone /> Call</a>
+            <a className="btn" href={`sms:${d.phone}`}><MessageSquare /> Text</a>
+            <button className="btn" onClick={() => navigator.clipboard?.writeText(d.phone)}><Copy /> Copy</button>
+          </div>}
+        </Section>
+        <Section title="License & medical">
+          <Facts rows={[["CDL Number", d.cdl_number && <span className="mono">{d.cdl_number}</span>], ["CDL State", d.cdl_state], ["CDL Expiration", <Expiry key="c" date={d.cdl_expiration} />], ["Medical Card Exp.", <Expiry key="m" date={d.medical_card_expiration} />]]} />
+        </Section>
+        <Section title="Assigned truck">
+          {d.truck_id ? <Facts rows={[
+            ["Unit", <React.Fragment key="u"><button className="row-link go" onClick={() => go("trucks", { open: d.truck_id })}>{d.unit_number}</button>{d.truck_shared && <span className="tag warn">Shared</span>}</React.Fragment>],
+            ["VIN", d.vin && <span className="mono">{d.vin}</span>], ["Year", d.year], ["Make", d.make], ["Model", d.model]]} /> : <p className="muted">No truck assigned.</p>}
+        </Section>
+        <div className={canLog ? "info half" : "info whole"}><DriverNotes driverId={d.id} manage={manage} onChanged={onNotesChanged} /></div>
+        {canLog && <Section title="Change history" className="half"><ActivityList entityId={d.id} /></Section>}
       </div>
-      <div className="detail-cols">
-        <div>
-          <h3>Driver details</h3>
-          <dl className="facts">
-            {rows.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd>{v || <span className="muted">—</span>}</dd></React.Fragment>)}
-          </dl>
-        </div>
-        <div>
-          <h3>Assigned truck</h3>
-          {d.truck_id ? (
-            <dl className="facts">
-              <dt>Unit</dt><dd><b>{d.unit_number}</b>{d.truck_shared && <span className="tag warn">Shared</span>}</dd>
-              <dt>VIN</dt><dd className="mono">{d.vin || "—"}</dd>
-              <dt>Year</dt><dd>{d.year || "—"}</dd>
-              <dt>Make</dt><dd>{d.make || "—"}</dd>
-              <dt>Model</dt><dd>{d.model || "—"}</dd>
-            </dl>
-          ) : (
-            <p className="muted">No truck assigned.</p>
-          )}
-        </div>
-      </div>
-      <DriverNotes driverId={d.id} manage={manage} onChanged={onNotesChanged} />
       {manage && (
         <div className="modal-actions">
           <button className="btn ghost-danger push" onClick={onDelete}><Trash2 /> Delete</button>

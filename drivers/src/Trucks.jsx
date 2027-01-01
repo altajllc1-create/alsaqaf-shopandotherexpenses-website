@@ -1,7 +1,8 @@
 import React, { useMemo, useState } from "react";
 import { Download, Pencil, Plus, Search, Trash2 } from "lucide-react";
 import { TRUCK_COLS, downloadCsv, expiryState, fleet, fmtDate, run, today, truckStatus } from "./lib.js";
-import { Confirm, ErrorNote, Modal, PageHeader, SortTh, StatusSelect, sortRows, useAction, useLoad } from "./ui.jsx";
+import { Confirm, ErrorNote, Modal, PageHeader, Badge, Chips, Dash, Facts, Section, SortHead, StatusSelect, sortRows, useAction, useLoad } from "./ui.jsx";
+import { ActivityList, Columns, ExpiryFilter, matchesExpiry } from "./premium.jsx";
 
 const ORDER = ["complete", "valid", "ready", "cab", "installed", "temporary", "checking", "pending",
   "expired", "incomplete", "not_ready", "no_registration", "none", "not_installed", "no_inspection"];
@@ -12,20 +13,62 @@ function Expiry({ date }) {
   return <span className={s ? `date ${s}` : "date"} title={s === "expired" ? "Expired" : s === "soon" ? "Expires within 30 days" : ""}>{fmtDate(date)}</span>;
 }
 
-export function Trucks({ can }) {
+const COLUMNS = ["Truck", "VIN & plate", ...TRUCK_COLS.map(c => c[1]), "Driver", "Notes"];
+// Dates sit under the status they belong to.
+const DATE_FOR = { registration: "registration_expiration", inspection: "inspection_expiration" };
+const DATE_LABEL = { registration: "Reg. exp.", inspection: "Insp. exp." };
+
+function TruckDetail({ truck: t, manage, canLog, go, onStatus, onEdit, onDelete, onClose }) {
+  const alerts = [["Registration", t.registration_expiration], ["Inspection", t.inspection_expiration]].filter(x => expiryState(x[1]));
+  return (
+    <Modal title={`Unit ${t.unit_number}`} sub={[[t.year, t.make, t.model].filter(Boolean).join(" "), t.driver_names || "Available"].filter(Boolean).join(" · ")} onClose={onClose} wide>
+      <div className="profile">
+        {alerts.length > 0 && <div className="profile-alert">{alerts.map(([l, x]) => (
+          <Badge key={l} tone={expiryState(x) === "expired" ? "red" : "yellow"} label={`${l} ${expiryState(x) === "expired" ? "expired" : "expires"} ${fmtDate(x)}`} />))}</div>}
+        <Section title="Truck status" className="whole">
+          <div className="checks">
+            {TRUCK_COLS.map(([k, l, opts]) => (
+              <div key={k} className="check"><span>{l}</span>
+                <StatusSelect label={l} value={t[k]} options={opts.includes(t[k]) ? opts : [t[k], ...opts]} describe={truckStatus} disabled={!manage} onChange={v => onStatus(k, v)} /></div>
+            ))}
+          </div>
+        </Section>
+        <Section title="Truck">
+          <Facts rows={[["Unit Number", <b key="u">{t.unit_number}</b>], ["Year", t.year], ["Make", t.make], ["Model", t.model]]} />
+        </Section>
+        <Section title="Registration & inspection">
+          <Facts rows={[["VIN", t.vin && <span className="mono">{t.vin}</span>], ["Plate Number", t.plate_number && <span className="mono">{t.plate_number}</span>], ["Registration Exp.", <Expiry key="r" date={t.registration_expiration} />], ["Inspection Exp.", <Expiry key="i" date={t.inspection_expiration} />]]} />
+        </Section>
+        <Section title="Assigned driver">
+          {!t.driver_ids?.length ? <span className="tag ok">Available</span> : t.driver_ids.length === 1
+            ? <button className="row-link go" onClick={() => go("drivers", { open: t.driver_ids[0] })}>{t.driver_names}</button>
+            : <p>{t.driver_names} <span className="tag warn">Shared</span></p>}
+        </Section>
+        <Section title="Notes" className={canLog ? "half" : "whole"}><p className="app-exp">{t.notes || "No notes."}</p></Section>
+        {canLog && <Section title="Change history" className="half"><ActivityList entityId={t.id} /></Section>}
+      </div>
+      {manage && <div className="modal-actions"><button className="btn ghost-danger push" onClick={onDelete}><Trash2 /> Delete</button><button className="btn primary" onClick={onEdit}><Pencil /> Edit truck</button></div>}
+    </Modal>
+  );
+}
+
+export function Trucks({ can, intent = {}, go, onChanged, canLog }) {
   const manage = can("fleet.manage");
   const [tick, setTick] = useState(0);
   const trucks = useLoad(() => run(fleet("truck_list").select("*").order("unit_number")), [tick]);
   const [q, setQ] = useState("");
-  const [ready, setReady] = useState("");
+  const [ready, setReady] = useState(intent.ready || "");
+  const [exp, setExp] = useState("");
+  const [view, setView] = useState(intent.open || null);
   const [sort, setSort] = useState({ key: "unit_number", dir: "asc" });
-  const [form, setForm] = useState(null);
+  const [form, setForm] = useState(intent.add && manage ? {} : null);
   const [del, setDel] = useState(null);
   const [local, setLocal] = useState({});
   const act = useAction();
   const reload = () => {
     setLocal({});
     setTick(x => x + 1);
+    onChanged?.();
   };
 
   const list = useMemo(() => (trucks.data || []).map(t => ({ ...t, ...local[t.id] })), [trucks.data, local]);
@@ -33,6 +76,7 @@ export function Trucks({ can }) {
     const needle = q.trim().toLowerCase();
     const f = list.filter(t => {
       if (needle && ![t.unit_number, t.vin, t.plate_number, t.make, t.model, t.driver_names].some(v => (v || "").toLowerCase().includes(needle))) return false;
+      if (!matchesExpiry(exp, t.registration_expiration, t.inspection_expiration)) return false;
       const tones = TRUCK_COLS.map(([k]) => truckStatus(t[k])[1]);
       if (ready === "ready" && tones.some(x => x !== "green")) return false;
       if (ready === "attention" && tones.every(x => x === "green")) return false;
@@ -41,12 +85,13 @@ export function Trucks({ can }) {
       return true;
     });
     return sortRows(f, sort, (r, k) => (TRUCK_COLS.some(c => c[0] === k) ? ORDER.indexOf(r[k]) : r[k]));
-  }, [list, q, ready, sort]);
+  }, [list, q, ready, sort, exp]);
 
   async function setStatus(t, col, value) {
     setLocal(l => ({ ...l, [t.id]: { ...l[t.id], [col]: value } }));
     const ok = await act.run(() => run(fleet("truck").update({ [col]: value }).eq("id", t.id).select("id")));
     if (!ok) setLocal(l => ({ ...l, [t.id]: { ...l[t.id], [col]: t[col] } }));
+    else onChanged?.();
   }
 
   function exportCsv() {
@@ -56,6 +101,7 @@ export function Trucks({ can }) {
     downloadCsv(`trucks-${today()}.csv`, header, rows);
   }
 
+  const viewing = view && list.find(t => t.id === view);
   const available = list.filter(t => Number(t.active_drivers) === 0).length;
 
   return (
@@ -65,7 +111,16 @@ export function Trucks({ can }) {
         {manage && <button className="btn primary" onClick={() => setForm({})}><Plus /> Add truck</button>}
       </PageHeader>
 
+      {viewing && <TruckDetail truck={viewing} manage={manage} canLog={canLog} go={go} onClose={() => setView(null)} onStatus={(k, v) => setStatus(viewing, k, v)}
+        onEdit={() => { setForm(viewing); setView(null); }} onDelete={() => { setDel(viewing); setView(null); }} />}
+
       <section className="panel">
+        <Chips items={[
+          ["expired", list.filter(x => matchesExpiry("expired", x.registration_expiration, x.inspection_expiration)).length, "red", exp === "expired", () => setExp(exp === "expired" ? "" : "expired")],
+          ["expiring in 30 days", list.filter(x => matchesExpiry("soon", x.registration_expiration, x.inspection_expiration)).length, "yellow", exp === "soon", () => setExp(exp === "soon" ? "" : "soon")],
+          ["need attention", list.filter(x => TRUCK_COLS.some(([k]) => truckStatus(x[k])[1] !== "green")).length, "yellow", ready === "attention", () => setReady(ready === "attention" ? "" : "attention")],
+          ["available", available, "green", ready === "available", () => setReady(ready === "available" ? "" : "available")]
+        ]} />
         <div className="toolbar">
           <div className="search">
             <Search />
@@ -78,49 +133,41 @@ export function Trucks({ can }) {
             <option value="available">Available (no driver)</option>
             <option value="assigned">Assigned</option>
           </select>
+          <ExpiryFilter value={exp} onChange={setExp} />
+          {(q || ready || exp) && <button className="btn" onClick={() => { setQ(""); setReady(""); setExp(""); }}>Clear</button>}
+          <Columns table="trucks" names={COLUMNS} />
           <span className="count">{shown.length} shown</span>
         </div>
         <ErrorNote error={trucks.error || act.error} />
 
         <div className="table-wrap">
-          <table className="sheet">
+          <table className="fit cards tbl-trucks">
             <thead>
               <tr>
-                <SortTh k="unit_number" sort={sort} setSort={setSort} className="sticky-1">Unit Number</SortTh>
-                <SortTh k="vin" sort={sort} setSort={setSort}>VIN</SortTh>
-                <SortTh k="year" sort={sort} setSort={setSort}>Year</SortTh>
-                <SortTh k="make" sort={sort} setSort={setSort}>Make</SortTh>
-                <SortTh k="model" sort={sort} setSort={setSort}>Model</SortTh>
-                <SortTh k="plate_number" sort={sort} setSort={setSort}>Plate Number</SortTh>
-                {TRUCK_COLS.map(([k, l]) => <SortTh key={k} k={k} sort={sort} setSort={setSort}>{l}</SortTh>)}
-                <SortTh k="registration_expiration" sort={sort} setSort={setSort}>Reg. Exp.</SortTh>
-                <SortTh k="inspection_expiration" sort={sort} setSort={setSort}>Inspection Exp.</SortTh>
-                <SortTh k="driver_names" sort={sort} setSort={setSort}>Assigned Driver</SortTh>
+                <SortHead cols={[["unit_number", "Unit"], ["year", "Year"], ["make", "Make"], ["model", "Model"]]} sort={sort} setSort={setSort} />
+                <SortHead cols={[["vin", "VIN"], ["plate_number", "Plate"]]} sort={sort} setSort={setSort} />
+                {TRUCK_COLS.map(c => <SortHead key={c[0]} cols={DATE_FOR[c[0]] ? [[c[0], c[1]], [DATE_FOR[c[0]], DATE_LABEL[c[0]]]] : [[c[0], c[1]]]} sort={sort} setSort={setSort} />)}
+                <SortHead cols={[["driver_names", "Driver"]]} sort={sort} setSort={setSort} />
                 <th>Notes</th>
                 {manage && <th aria-label="Actions" />}
               </tr>
             </thead>
             <tbody>
               {shown.map(t => (
-                <tr key={t.id}>
-                  <td className="sticky-1"><b>{t.unit_number}</b></td>
-                  <td className="mono">{t.vin || <span className="muted">—</span>}</td>
-                  <td>{t.year || <span className="muted">—</span>}</td>
-                  <td>{t.make || <span className="muted">—</span>}</td>
-                  <td>{t.model || <span className="muted">—</span>}</td>
-                  <td className="mono">{t.plate_number || <span className="muted">—</span>}</td>
+                <tr key={t.id} className="clickable" onClick={() => setView(t.id)}>
+                  <td><div><b className="unit">{t.unit_number}</b><small>{[t.year, t.make, t.model].filter(Boolean).join(" ") || "—"}</small></div></td>
+                  <td><div><span className="mono">{t.vin || <Dash />}</span><small>{t.plate_number ? <>Plate <span className="mono">{t.plate_number}</span></> : "No plate"}</small></div></td>
                   {TRUCK_COLS.map(([k, l, opts]) => (
-                    <td key={k}>
+                    <td key={k}><div>
                       <StatusSelect label={`${l} for unit ${t.unit_number}`} value={t[k]} options={opts.includes(t[k]) ? opts : [t[k], ...opts]}
                         describe={truckStatus} disabled={!manage} onChange={v => setStatus(t, k, v)} />
-                    </td>
+                      {DATE_FOR[k] && <small><Expiry date={t[DATE_FOR[k]]} /></small>}
+                    </div></td>
                   ))}
-                  <td className="nowrap"><Expiry date={t.registration_expiration} /></td>
-                  <td className="nowrap"><Expiry date={t.inspection_expiration} /></td>
-                  <td className="driver-cell">{t.driver_names ? <span>{t.driver_names}{Number(t.active_drivers) > 1 && <span className="tag warn">Shared</span>}</span> : <span className="tag ok">Available</span>}</td>
-                  <td className="notes" title={t.notes || ""}>{t.notes || <span className="muted">—</span>}</td>
+                  <td>{t.driver_names ? <span>{t.driver_names}{Number(t.active_drivers) > 1 && <span className="tag warn">Shared</span>}</span> : <span className="tag ok">Available</span>}</td>
+                  <td className="note-cell">{t.notes || <Dash />}</td>
                   {manage && (
-                    <td className="row-actions">
+                    <td className="row-actions" onClick={e => e.stopPropagation()}>
                       <button className="icon-btn tiny" aria-label={`Edit unit ${t.unit_number}`} onClick={() => setForm(t)}><Pencil /></button>
                       <button className="icon-btn tiny danger" aria-label={`Remove unit ${t.unit_number}`} onClick={() => setDel(t)}><Trash2 /></button>
                     </td>
