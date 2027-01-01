@@ -100,8 +100,8 @@ export default function App() {
   const data = lists.data || EMPTY;
 
   const [theme, setTheme] = usePref("theme", window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-  const [look, setLook] = usePref("look3", "brown");
-  const otherLook = { brown: "graphite", graphite: "orange", orange: "classic", classic: "brown" }[look] || "brown";
+  const [look, setLook] = usePref("look4", "cream");
+  const otherLook = { cream: "graphite", graphite: "orange", orange: "classic", classic: "cream" }[look] || "cream";
   useEffect(() => {
     document.documentElement.dataset.look = look === "classic" ? "classic" : "bold";
     document.documentElement.dataset.tone = look;

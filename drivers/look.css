@@ -91,7 +91,7 @@
 @keyframes fade { from { opacity:0; } }
 @media (max-width:640px) { :root[data-look="bold"] .main:has(.fit) .toolbar select { max-width:none; } }
 /* Graphite: the Bold layout in the owner's colours #212529 #495057 #ADB5BD #F8F9FA. Green/yellow/red stay for statuses only. */
-:root[data-look="bold"]:is([data-tone="graphite"], [data-tone="brown"]) {
+:root[data-look="bold"]:is([data-tone="graphite"], [data-tone="cream"]) {
   --bg:#f8f9fa; --surface:#fff; --surface-2:#f8f9fa; --sunken:#e9ecef; --line:#dfe3e6; --line-strong:#adb5bd; --ink:#212529; --ink-2:#343a40; --muted:#495057; --faint:#6c757d;
   --accent:#212529; --accent-hover:#495057; --accent-soft:#e9ecef; --ring:rgba(73,80,87,.28); --hover:#f8f9fa; --plate:#212529; --plate-ink:#f8f9fa; --side:#212529; --side-hover:#495057; --side-ink:#adb5bd;
   --on-accent:#f8f9fa; --alert:#495057; --alert-hover:#212529; --alert-ink:#f8f9fa; --edge:#d3d8dd;
@@ -105,12 +105,14 @@
   @media (min-width:1241px) { & .fit tbody td { box-shadow:0 1px 0 var(--edge), 0 -1px 0 var(--edge); } & .fit tbody tr:hover td:first-child { box-shadow:inset 4px 0 0 var(--accent), 0 1px 0 var(--edge), 0 -1px 0 var(--edge); } }
   @media (max-width:1240px) { & .cards > tbody > tr { box-shadow:0 0 0 1px var(--edge); } }
 }
-/* Brown and cream: same rules as Graphite, different colours. */
-:root[data-look="bold"][data-tone="brown"] {
-  --bg:#f5ecdd; --surface:#fffaf1; --surface-2:#f8f0e2; --sunken:#eaddc8; --line:#e8dbc5; --line-strong:#c9b294; --ink:#33211a; --ink-2:#4a342a; --muted:#6f5546; --faint:#846a59;
-  --accent:#5c3a28; --accent-hover:#7a4f37; --accent-soft:#eaddc8; --ring:rgba(122,79,55,.28); --hover:#fbf3e6; --plate:#5c3a28; --plate-ink:#fff6e6; --side:#3b2419; --side-hover:#5c3a28; --side-ink:#e3d0b4; --side-muted:#c0a585;
-  --on-accent:#fff6e6; --alert:#7a4f37; --alert-hover:#5c3a28; --alert-ink:#fff6e6; --edge:#e0cfb4;
-  &[data-theme="dark"] { --bg:#21150f; --surface:#2f2018; --surface-2:#392820; --sunken:#4d382c; --line:#463227; --line-strong:#77594a; --ink:#fbf1e0; --ink-2:#eadbc4; --muted:#cdb698; --faint:#b59d82; --accent:#ecd9b8; --accent-hover:#fbf1e0; --accent-soft:#4d382c; --ring:rgba(236,217,184,.3); --hover:#392820; --plate:#ecd9b8; --plate-ink:#33211a; --side:#170e0a; --on-accent:#33211a; --alert:#d9bd92; --alert-hover:#ecd9b8; --alert-ink:#33211a; --edge:transparent; }
-  & .avatar, & .nav-count { background:#d9bd92; color:#33211a; } & .nav.active { background:#f5ecdd; color:#33211a; } & .nav:hover:not(.active) { color:#fff6e6; }
-  & .bar i { background:var(--alert); }
+/* Cream: cream everywhere, sand for highlights, soft black for text and buttons. */
+:root[data-look="bold"][data-tone="cream"] {
+  --bg:#faf5ea; --surface:#fffdf8; --surface-2:#faf5ea; --sunken:#f1e8d6; --line:#efe6d5; --line-strong:#dccdb2; --ink:#26231f; --ink-2:#3f3a33; --muted:#6b6355; --faint:#7d7464;
+  --accent:#26231f; --accent-hover:#47413a; --accent-soft:#f3e8d0; --ring:rgba(201,168,106,.4); --hover:#fdf8ee; --plate:#f0dfbb; --plate-ink:#26231f; --side:#fffdf8; --side-hover:#f6eedd; --side-ink:#5a5347; --side-muted:#7d7464;
+  --on-accent:#fffdf8; --alert:#f0dfbb; --alert-hover:#e9d3a4; --alert-ink:#26231f; --edge:#ece1cc; --tab:#26231f; --tab-ink:#fffdf8;
+  &[data-theme="dark"] { --bg:#1c1b19; --surface:#272522; --surface-2:#2f2d29; --sunken:#3d3a34; --line:#3a3731; --line-strong:#625c50; --ink:#fbf5e8; --ink-2:#e8dfcd; --muted:#c3b9a5; --faint:#a89f8d; --accent:#f3e6c8; --accent-hover:#fffaf0; --accent-soft:#3d3a34; --hover:#2f2d29; --plate:#f0dfbb; --plate-ink:#26231f; --side:#141312; --side-hover:#2f2d29; --side-ink:#d6ccb8; --side-muted:#a89f8d; --on-accent:#26231f; --alert:#f0dfbb; --alert-hover:#f8ecd0; --edge:transparent; --tab:#f3e6c8; --tab-ink:#26231f; }
+  & .sidebar { border-bottom:1px solid var(--edge); } & .brand b, & .user b { color:var(--ink); } & .brand .close:hover { color:var(--ink); }
+  & .nav.active { background:var(--tab); color:var(--tab-ink); } & .nav.active svg { color:inherit; } & .nav:hover:not(.active), & .side-link:hover { color:var(--ink); }
+  & .avatar, & .nav-count { background:#f0dfbb; color:#26231f; }
+  & .bar i { background:#d3b57c; }
 }
