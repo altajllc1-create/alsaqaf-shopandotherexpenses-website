@@ -158,7 +158,7 @@ export function Drivers({ can, intent = {}, go, onChanged, canLog }) {
                     <b>{d.name}</b>{!d.active && <span className="tag">Inactive</span>}
                     {noteCount[d.id] > 0 && <span className="tag note" title={`${noteCount[d.id]} note${noteCount[d.id] === 1 ? "" : "s"}`}><StickyNote />{noteCount[d.id]}</span>}
                     <small>{d.phone || "No phone"}</small></div></div></td>
-                  <td><div>{d.unit_number ? <><b>{d.unit_number}</b>{d.year && <span className="soft"> · {d.year}</span>}</> : <span className="muted">Unassigned</span>}{d.truck_shared && <span className="tag warn">Shared</span>}
+                  <td><div>{d.unit_number ? <><b className="unit">{d.unit_number}</b>{d.year && <span className="soft"> · {d.year}</span>}</> : <span className="muted">Unassigned</span>}{d.truck_shared && <span className="tag warn">Shared</span>}
                     {d.vin && <small className="mono">{d.vin}</small>}</div></td>
                   {HIRING_COLS.map(([k, l]) => (
                     <td key={k}>

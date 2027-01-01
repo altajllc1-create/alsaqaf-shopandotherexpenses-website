@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Banknote, BarChart3, ExternalLink, FileText, History, Keyboard, LayoutDashboard, Link2, LogOut, Menu, Moon, Plus, ReceiptText, Rows3, Search, ShieldCheck, Sun, Truck, Users, X } from "lucide-react";
+import { Banknote, BarChart3, ExternalLink, FileText, History, Keyboard, LayoutDashboard, Link2, LogOut, Menu, Moon, Palette as PaletteIcon, Plus, ReceiptText, Rows3, Search, ShieldCheck, Sun, Truck, Users, X } from "lucide-react";
 import { apiRpc, configError, fleet, run, supabase } from "./lib.js";
 import { Login } from "./Auth.jsx";
 import { Drivers } from "./Drivers.jsx";
@@ -100,6 +100,9 @@ export default function App() {
   const data = lists.data || EMPTY;
 
   const [theme, setTheme] = usePref("theme", window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+  const [look, setLook] = usePref("look", "bold");
+  const otherLook = look === "bold" ? "classic" : "bold";
+  useEffect(() => { document.documentElement.dataset.look = look; }, [look]);
   const [compact, setCompact] = usePref("compact", false);
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
   const [intent, setIntent] = useState({ n: 0 });
@@ -115,8 +118,9 @@ export default function App() {
   const pages = useMemo(() => NAV.filter(n => (n[0] !== "applications" || reviews) && (n[0] !== "activity" || seesLog)), [reviews, seesLog]);
   const actions = useMemo(() => [
     ...(manages ? [{ label: "Add driver", Icon: Plus, run: () => go("drivers", { add: true }) }, { label: "Add truck", Icon: Plus, run: () => go("trucks", { add: true }) }] : []),
-    { label: theme === "dark" ? "Switch to light mode" : "Switch to dark mode", Icon: theme === "dark" ? Sun : Moon, run: () => setTheme(theme === "dark" ? "light" : "dark") }
-  ], [manages, theme, go, setTheme]);
+    { label: theme === "dark" ? "Switch to light mode" : "Switch to dark mode", Icon: theme === "dark" ? Sun : Moon, run: () => setTheme(theme === "dark" ? "light" : "dark") },
+    { label: `Switch to ${otherLook} look`, Icon: PaletteIcon, run: () => setLook(otherLook) }
+  ], [manages, theme, go, setTheme, otherLook, setLook]);
   const keys = useRef(null);
   keys.current = e => {
     if (!ready) return;
@@ -203,6 +207,7 @@ export default function App() {
           <span className="gap" />
           <button className="icon-btn hide-sm" title="Keyboard shortcuts" aria-label="Keyboard shortcuts" onClick={() => setHelp(true)}><Keyboard /></button>
           <button className="icon-btn hide-sm" title={compact ? "Comfortable rows" : "Compact rows"} aria-label="Compact rows" aria-pressed={compact} onClick={() => setCompact(!compact)}><Rows3 /></button>
+          <button className="btn look-btn" title={`Switch to the ${otherLook} look`} onClick={() => setLook(otherLook)}><PaletteIcon /> <span className="hide-sm">{look === "bold" ? "Bold" : "Classic"} look</span></button>
           <button className="icon-btn" title={theme === "dark" ? "Light mode" : "Dark mode"} aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <Sun /> : <Moon />}</button>
           <Notifications items={data.items} go={go} />
         </div>
