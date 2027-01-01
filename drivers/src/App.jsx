@@ -100,9 +100,12 @@ export default function App() {
   const data = lists.data || EMPTY;
 
   const [theme, setTheme] = usePref("theme", window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
-  const [look, setLook] = usePref("look", "bold");
-  const otherLook = look === "bold" ? "classic" : "bold";
-  useEffect(() => { document.documentElement.dataset.look = look; }, [look]);
+  const [look, setLook] = usePref("look2", "graphite");
+  const otherLook = { graphite: "orange", orange: "classic", classic: "graphite" }[look] || "graphite";
+  useEffect(() => {
+    document.documentElement.dataset.look = look === "classic" ? "classic" : "bold";
+    document.documentElement.dataset.tone = look;
+  }, [look]);
   const [compact, setCompact] = usePref("compact", false);
   useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
   const [intent, setIntent] = useState({ n: 0 });
@@ -207,7 +210,7 @@ export default function App() {
           <span className="gap" />
           <button className="icon-btn hide-sm" title="Keyboard shortcuts" aria-label="Keyboard shortcuts" onClick={() => setHelp(true)}><Keyboard /></button>
           <button className="icon-btn hide-sm" title={compact ? "Comfortable rows" : "Compact rows"} aria-label="Compact rows" aria-pressed={compact} onClick={() => setCompact(!compact)}><Rows3 /></button>
-          <button className="btn look-btn" title={`Switch to the ${otherLook} look`} onClick={() => setLook(otherLook)}><PaletteIcon /> <span className="hide-sm">{look === "bold" ? "Bold" : "Classic"} look</span></button>
+          <button className="btn look-btn" title={`Switch to the ${otherLook} look`} onClick={() => setLook(otherLook)}><PaletteIcon /> <span className="hide-sm">{look[0].toUpperCase() + look.slice(1)} look</span></button>
           <button className="icon-btn" title={theme === "dark" ? "Light mode" : "Dark mode"} aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"} onClick={() => setTheme(theme === "dark" ? "light" : "dark")}>{theme === "dark" ? <Sun /> : <Moon />}</button>
           <Notifications items={data.items} go={go} />
         </div>

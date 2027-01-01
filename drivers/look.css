@@ -90,3 +90,18 @@
 @keyframes fill { from { width:0; } }
 @keyframes fade { from { opacity:0; } }
 @media (max-width:640px) { :root[data-look="bold"] .main:has(.fit) .toolbar select { max-width:none; } }
+/* Graphite: the Bold layout in the owner's colours #212529 #495057 #ADB5BD #F8F9FA. Green/yellow/red stay for statuses only. */
+:root[data-look="bold"][data-tone="graphite"] {
+  --bg:#f8f9fa; --surface:#fff; --surface-2:#f8f9fa; --sunken:#e9ecef; --line:#dfe3e6; --line-strong:#adb5bd; --ink:#212529; --ink-2:#343a40; --muted:#495057; --faint:#6c757d;
+  --accent:#212529; --accent-hover:#495057; --accent-soft:#e9ecef; --ring:rgba(73,80,87,.28); --hover:#f8f9fa; --plate:#212529; --plate-ink:#f8f9fa; --side:#212529; --side-hover:#495057; --side-ink:#adb5bd;
+  --on-accent:#f8f9fa; --alert:#495057; --alert-hover:#212529; --alert-ink:#f8f9fa; --edge:#d3d8dd;
+  &[data-theme="dark"] { --bg:#212529; --surface:#2c3136; --surface-2:#343a40; --sunken:#495057; --line:#41484f; --line-strong:#6c757d; --ink:#f8f9fa; --ink-2:#dee2e6; --muted:#adb5bd; --faint:#adb5bd; --accent:#f8f9fa; --accent-hover:#adb5bd; --accent-soft:#495057; --ring:rgba(173,181,189,.35); --hover:#343a40; --plate:#f8f9fa; --plate-ink:#212529; --side:#171a1d; --on-accent:#212529; --alert:#adb5bd; --alert-hover:#f8f9fa; --alert-ink:#212529; --edge:transparent; }
+  & .btn.primary, & .btn.primary:hover:not(:disabled), & .btn.open:not(.disabled):hover { color:var(--on-accent); }
+  & .btn.open:not(.disabled) { color:var(--ink); border-color:var(--line-strong); } & .link-section h2, & .row-link.go { color:var(--ink); }
+  & .stats .stat.attention { background:var(--alert); & span { color:var(--alert-ink); } } & .stats .stat.attention:hover { background:var(--alert-hover); }
+  & .avatar, & .nav-count { background:#adb5bd; color:#212529; } & .nav.active { background:#f8f9fa; color:#212529; } & .nav:hover:not(.active) { color:#f8f9fa; }
+  & .bar i { background:var(--muted); }
+  & .panel:not(:has(.fit)), & .stats, & .find, & .chip, & .appbar .icon-btn, & .tabs button, & .toolbar :is(select, input, .btn) { box-shadow:0 0 0 1px var(--edge); }
+  @media (min-width:1241px) { & .fit tbody td { box-shadow:0 1px 0 var(--edge), 0 -1px 0 var(--edge); } & .fit tbody tr:hover td:first-child { box-shadow:inset 4px 0 0 var(--accent), 0 1px 0 var(--edge), 0 -1px 0 var(--edge); } }
+  @media (max-width:1240px) { & .cards > tbody > tr { box-shadow:0 0 0 1px var(--edge); } }
+}
