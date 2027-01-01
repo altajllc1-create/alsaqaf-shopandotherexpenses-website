@@ -91,7 +91,7 @@
 @keyframes fade { from { opacity:0; } }
 @media (max-width:640px) { :root[data-look="bold"] .main:has(.fit) .toolbar select { max-width:none; } }
 /* Graphite: the Bold layout in the owner's colours #212529 #495057 #ADB5BD #F8F9FA. Green/yellow/red stay for statuses only. */
-:root[data-look="bold"][data-tone="graphite"] {
+:root[data-look="bold"]:is([data-tone="graphite"], [data-tone="brown"]) {
   --bg:#f8f9fa; --surface:#fff; --surface-2:#f8f9fa; --sunken:#e9ecef; --line:#dfe3e6; --line-strong:#adb5bd; --ink:#212529; --ink-2:#343a40; --muted:#495057; --faint:#6c757d;
   --accent:#212529; --accent-hover:#495057; --accent-soft:#e9ecef; --ring:rgba(73,80,87,.28); --hover:#f8f9fa; --plate:#212529; --plate-ink:#f8f9fa; --side:#212529; --side-hover:#495057; --side-ink:#adb5bd;
   --on-accent:#f8f9fa; --alert:#495057; --alert-hover:#212529; --alert-ink:#f8f9fa; --edge:#d3d8dd;
@@ -104,4 +104,13 @@
   & .panel:not(:has(.fit)), & .stats, & .find, & .chip, & .appbar .icon-btn, & .tabs button, & .toolbar :is(select, input, .btn) { box-shadow:0 0 0 1px var(--edge); }
   @media (min-width:1241px) { & .fit tbody td { box-shadow:0 1px 0 var(--edge), 0 -1px 0 var(--edge); } & .fit tbody tr:hover td:first-child { box-shadow:inset 4px 0 0 var(--accent), 0 1px 0 var(--edge), 0 -1px 0 var(--edge); } }
   @media (max-width:1240px) { & .cards > tbody > tr { box-shadow:0 0 0 1px var(--edge); } }
+}
+/* Brown and cream: same rules as Graphite, different colours. */
+:root[data-look="bold"][data-tone="brown"] {
+  --bg:#f5ecdd; --surface:#fffaf1; --surface-2:#f8f0e2; --sunken:#eaddc8; --line:#e8dbc5; --line-strong:#c9b294; --ink:#33211a; --ink-2:#4a342a; --muted:#6f5546; --faint:#846a59;
+  --accent:#5c3a28; --accent-hover:#7a4f37; --accent-soft:#eaddc8; --ring:rgba(122,79,55,.28); --hover:#fbf3e6; --plate:#5c3a28; --plate-ink:#fff6e6; --side:#3b2419; --side-hover:#5c3a28; --side-ink:#e3d0b4; --side-muted:#c0a585;
+  --on-accent:#fff6e6; --alert:#7a4f37; --alert-hover:#5c3a28; --alert-ink:#fff6e6; --edge:#e0cfb4;
+  &[data-theme="dark"] { --bg:#21150f; --surface:#2f2018; --surface-2:#392820; --sunken:#4d382c; --line:#463227; --line-strong:#77594a; --ink:#fbf1e0; --ink-2:#eadbc4; --muted:#cdb698; --faint:#b59d82; --accent:#ecd9b8; --accent-hover:#fbf1e0; --accent-soft:#4d382c; --ring:rgba(236,217,184,.3); --hover:#392820; --plate:#ecd9b8; --plate-ink:#33211a; --side:#170e0a; --on-accent:#33211a; --alert:#d9bd92; --alert-hover:#ecd9b8; --alert-ink:#33211a; --edge:transparent; }
+  & .avatar, & .nav-count { background:#d9bd92; color:#33211a; } & .nav.active { background:#f5ecdd; color:#33211a; } & .nav:hover:not(.active) { color:#fff6e6; }
+  & .bar i { background:var(--alert); }
 }
