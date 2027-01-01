@@ -134,3 +134,36 @@ export function useLoad(fn, deps) {
   }, [...deps, tick]);
   return { ...state, reload: () => setTick(x => x + 1) };
 }
+
+/** One column heading that can sort by each of the fields stacked in that column. */
+export function SortHead({ cols, sort, setSort }) {
+  const on = cols.find(c => c[0] === sort.key);
+  return (
+    <th aria-sort={on ? (sort.dir === "asc" ? "ascending" : "descending") : "none"}>
+      {cols.map(([k, label]) => {
+        const active = sort.key === k;
+        const Icon = !active ? ChevronsUpDown : sort.dir === "asc" ? ArrowUp : ArrowDown;
+        return (
+          <button key={k} type="button" className={active ? "sort active" : "sort"} title={`Sort by ${label}`}
+            onClick={() => setSort({ key: k, dir: active && sort.dir === "asc" ? "desc" : "asc" })}>{label} <Icon /></button>
+        );
+      })}
+    </th>
+  );
+}
+
+export const Dash = () => <span className="muted">—</span>;
+
+export function Section({ title, children, className = "" }) {
+  return <section className={`info ${className}`}><h3>{title}</h3>{children}</section>;
+}
+
+export function Facts({ rows }) {
+  return <dl className="facts">{rows.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd>{v || <Dash />}</dd></React.Fragment>)}</dl>;
+}
+
+/** Counts that matter most; a click filters the list. */
+export function Chips({ items }) {
+  return <div className="chips">{items.map(([label, n, tone, on, toggle]) => (
+    <button key={label} type="button" className={`chip ${n ? tone : ""}`} aria-pressed={on} onClick={toggle}><b>{n}</b> {label}</button>))}</div>;
+}
