@@ -22,14 +22,15 @@ const openChecks = d => HIRING_COLS.filter(([k]) => d[k] === "pending" || d[k] =
 
 export function expirations(drivers, trucks) {
   const out = [];
-  const add = (page, r, name, what, date) => date && out.push({ id: `${r.id}:${what}:${date}`, page, open: r.id, name, what, date, days: daysTo(date) });
+  const add = (page, r, name, what, field, contact) => r[field] && out.push({ id: `${r.id}:${what}:${r[field]}`, page, open: r.id, name, what, field, date: r[field], days: daysTo(r[field]), phone: contact?.phone, contact: contact?.name });
   for (const d of drivers) if (d.active) {
-    add("drivers", d, d.name, "CDL", d.cdl_expiration);
-    add("drivers", d, d.name, "Medical card", d.medical_card_expiration);
+    add("drivers", d, d.name, "CDL", "cdl_expiration", d);
+    add("drivers", d, d.name, "Medical card", "medical_card_expiration", d);
   }
-  for (const t of trucks) {
-    add("trucks", t, `Unit ${t.unit_number}`, "Registration", t.registration_expiration);
-    add("trucks", t, `Unit ${t.unit_number}`, "Inspection", t.inspection_expiration);
+  for (const t of trucks) if (t.active) {
+    const driver = drivers.find(d => d.active && d.truck_id === t.id);
+    add("trucks", t, `Unit ${t.unit_number}`, "Registration", "registration_expiration", driver);
+    add("trucks", t, `Unit ${t.unit_number}`, "Inspection", "inspection_expiration", driver);
   }
   return out.sort((a, b) => a.days - b.days);
 }
@@ -134,7 +135,8 @@ export function Palette({ drivers, trucks, pages, actions, go, onClose }) {
 const WIDGETS = [["numbers", "Key numbers"], ["expirations", "Expiring soon"], ["hiring", "Hiring items still open"], ["trucks", "Truck readiness"], ["activity", "Recent activity"]];
 
 export function Dashboard({ go, data, loading, error, canLog }) {
-  const { drivers, trucks, items } = data;
+  const { drivers, items } = data;
+  const trucks = data.trucks.filter(t => t.active);
   const [layout, setLayout] = usePref("dashboard", WIDGETS.map(w => ({ key: w[0], on: true })));
   const [editing, setEditing] = useState(false);
   const order = [...layout.filter(l => WIDGETS.some(w => w[0] === l.key)), ...WIDGETS.filter(w => !layout.some(l => l.key === w[0])).map(w => ({ key: w[0], on: true }))];
@@ -149,7 +151,7 @@ export function Dashboard({ go, data, loading, error, canLog }) {
   const stats = [
     ["Total Drivers", drivers.length, "drivers", { active: "all" }],
     ["Active Drivers", active.length, "drivers"],
-    ["Total Trucks", trucks.length, "trucks"],
+    ["Total Trucks", data.trucks.length, "trucks", { active: "all" }, trucks.length < data.trucks.length ? `${data.trucks.length - trucks.length} inactive` : ""],
     ["Available Trucks", free, "trucks", { ready: "available" }],
     ["Pending Hiring Requirements", openCount, "drivers", null, openCount ? `${open.length} driver${open.length === 1 ? "" : "s"} with open items` : "All caught up"]
   ];
@@ -164,7 +166,7 @@ export function Dashboard({ go, data, loading, error, canLog }) {
       </div>
     ),
     expirations: () => due.length
-      ? <><ul className="att-list">{due.slice(0, 7).map(x => <ExpRow key={x.id} x={x} go={go} />)}</ul>{due.length > 7 && <button className="link-button" onClick={() => go("reports")}>See all {due.length}</button>}</>
+      ? <><ul className="att-list">{due.slice(0, 7).map(x => <ExpRow key={x.id} x={x} go={go} />)}</ul>{due.length > 7 && <button className="link-button" onClick={() => go("renewals")}>See all {due.length}</button>}</>
       : <p className="all-clear"><CheckCircle2 /> Nothing expires in the next 60 days.</p>,
     hiring: () => open.length
       ? <ul className="att-list">{open.slice(0, 7).map(({ d, list }) => (
@@ -270,7 +272,8 @@ export function Activity() {
 
 // ------------------------------------------------------------- reports
 export function Reports({ data, loading, error }) {
-  const { drivers, trucks, items } = data;
+  const { drivers, items } = data;
+  const trucks = useMemo(() => data.trucks.filter(t => t.active), [data.trucks]);
   const [pick, setPick] = useState("exp");
   const reports = useMemo(() => {
     const active = drivers.filter(d => d.active);
@@ -283,9 +286,12 @@ export function Reports({ data, loading, error }) {
       ["missing", "Missing information", "Blank fields that should be filled in", ["Type", "Name", "Missing"], [
         ...active.map(d => ["Driver", d.name, miss(d, [["phone", "Phone"], ["cdl_number", "CDL number"], ["cdl_expiration", "CDL expiration"], ["medical_card_expiration", "Medical card expiration"], ["date_of_birth", "Date of birth"]])]),
         ...trucks.map(t => ["Truck", `Unit ${t.unit_number}`, miss(t, [["vin", "VIN"], ["plate_number", "Plate"], ["registration_expiration", "Registration expiration"], ["inspection_expiration", "Inspection expiration"]])])
-      ].filter(r => r[2])]
+      ].filter(r => r[2])],
+      ["inactive", "Inactive", "Trucks and drivers that are not in use", ["Type", "Name", "Since", "Reason"], [
+        ...data.trucks.filter(t => !t.active).map(t => ["Truck", `Unit ${t.unit_number}`, fmtDate(t.inactive_since), t.inactive_reason]),
+        ...drivers.filter(d => !d.active).map(d => ["Driver", d.name, "", ""])]]
     ];
-  }, [drivers, trucks, items]);
+  }, [drivers, trucks, items, data.trucks]);
   const [key, title, sub, head, rows] = reports.find(r => r[0] === pick);
   return (
     <>

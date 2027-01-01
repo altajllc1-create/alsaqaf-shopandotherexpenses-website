@@ -113,3 +113,16 @@ kbd { padding:1px 6px; border:1px solid var(--line-strong); border-radius:5px; b
   .nav-count { position:absolute; top:2px; right:0; min-width:16px; padding:0 4px; font-size:10px; }
 }
 @media (min-width:1000px) { .info .check { flex-wrap:nowrap; padding:8px; } .info .check .badge { padding-left:7px; } }
+
+/* Renewals and inactive records */
+.renew-bar, .done-bar { display:flex; flex-wrap:wrap; align-items:center; gap:10px 16px; margin-bottom:12px; padding:10px 14px; border-radius:var(--r); background:var(--surface-2); }
+.renew-bar .check-label { margin:0; } .renew-bar .new-date { flex-direction:row; align-items:center; gap:10px; margin-left:auto; font-size:13px; white-space:nowrap; } .renew-bar .new-date input { width:160px; height:36px; }
+.done-bar { background:var(--green-bg); color:var(--green); font-weight:500; } .done-bar .btn { margin-left:auto; height:32px; }
+.renew-list { list-style:none; margin:0; padding:0; } .renew-list li { display:flex; align-items:center; gap:16px; padding:0 10px; border-bottom:1px solid var(--line); border-radius:var(--r-sm); } .renew-list li.on { background:var(--accent-soft); }
+.renew-main { flex:1; min-width:0; display:grid; grid-template-columns:auto minmax(140px,1.4fr) 1fr 1fr; align-items:center; gap:14px; padding:12px 0; font-size:14px; font-weight:400; cursor:pointer; } .renew-main:not(:has(input)) { grid-template-columns:minmax(140px,1.4fr) 1fr 1fr; }
+.renew-list .badge { text-transform:none; letter-spacing:0; font-size:12px; width:158px; } .renew-act { display:flex; justify-content:flex-end; gap:6px; width:166px; } .renew-act .btn { height:32px; padding:0 12px; font-size:13px; }
+.off-note { grid-column:1/-1; display:flex; align-items:center; gap:10px; padding:10px 14px; border-radius:var(--r); background:var(--gray-bg); color:var(--ink-2); } .off-note svg { width:17px; }
+.reasons { display:flex; flex-wrap:wrap; gap:8px; margin-bottom:14px; } .reasons .chip { box-shadow:0 0 0 1px var(--line-strong); }
+@media (max-width:640px) { .renew-list li { flex-wrap:wrap; gap:4px 10px; padding:8px 6px; } .renew-main { flex:1 1 100%; grid-template-columns:auto 1fr auto; gap:4px 10px; padding:4px 0; } .renew-main span:last-child { grid-column:2; color:var(--muted); } .renew-act { margin-left:auto; } .renew-bar .new-date { margin-left:0; } .modal:has(.profile) .modal-actions { flex-wrap:wrap; } }
+form.renew-bar > label { margin-top:0; }
+.main .renew-bar .btn { margin:0; }

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Banknote, BarChart3, ExternalLink, FileText, History, Keyboard, LayoutDashboard, Link2, LogOut, Menu, Moon, Palette as PaletteIcon, Plus, ReceiptText, Rows3, Search, ShieldCheck, Sun, Truck, Users, X } from "lucide-react";
+import { Banknote, BarChart3, CalendarClock, ExternalLink, FileText, History, Keyboard, LayoutDashboard, Link2, LogOut, Menu, Moon, Palette as PaletteIcon, Plus, ReceiptText, Rows3, Search, ShieldCheck, Sun, Truck, Users, X } from "lucide-react";
 import { apiRpc, configError, fleet, run, supabase } from "./lib.js";
 import { Login } from "./Auth.jsx";
 import { Drivers } from "./Drivers.jsx";
@@ -7,12 +7,14 @@ import { Trucks } from "./Trucks.jsx";
 import { Applications } from "./Applications.jsx";
 import { HiringLinks } from "./Links.jsx";
 import { Modal, useLoad } from "./ui.jsx";
+import { Renewals } from "./renewals.jsx";
 import { Access, Activity, Dashboard, Notifications, Palette, Reports, expirations, usePref } from "./premium.jsx";
 
 const NAV = [
   ["dashboard", "Dashboard", LayoutDashboard],
   ["drivers", "Driver Information", Users],
   ["trucks", "Truck Information", Truck],
+  ["renewals", "Renewals", CalendarClock],
   ["applications", "Driver Applications", FileText],
   ["links", "Hiring Links", Link2],
   ["reports", "Reports", BarChart3],
@@ -217,6 +219,7 @@ export default function App() {
         {page === "dashboard" && <Dashboard go={go} data={data} loading={!lists.data && !lists.error} error={lists.error} canLog={seesLog} />}
         {page === "drivers" && <Drivers key={intent.n} intent={intent} go={go} can={can} onChanged={lists.reload} canLog={seesLog} />}
         {page === "trucks" && <Trucks key={intent.n} intent={intent} go={go} can={can} onChanged={lists.reload} canLog={seesLog} />}
+        {page === "renewals" && <Renewals items={data.items} loading={!lists.data && !lists.error} error={lists.error} can={can} go={go} onChanged={lists.reload} />}
         {page === "reports" && <Reports data={data} loading={!lists.data && !lists.error} error={lists.error} />}
         {page === "activity" && seesLog && <Activity />}
         {page === "access" && <Access ctx={ctx} can={can} />}

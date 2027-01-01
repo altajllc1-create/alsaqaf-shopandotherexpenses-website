@@ -65,7 +65,7 @@
     & .info .check { flex-direction:column; align-items:flex-start; }
   }
   @media (min-width:901px) and (max-width:1500px) { & .brand div { display:none; } & .sidebar { padding:0 14px; } & .nav { padding:7px 10px; font-size:13px; } & .main, & .main:has(.fit) { padding-left:16px; padding-right:16px; } }
-  @media (min-width:901px) and (max-width:1140px) { & .nav { padding:7px; font-size:12px; } }
+  @media (min-width:901px) and (max-width:1140px) { & .nav { padding:7px 5px; font-size:11.5px; } & .sidebar nav { gap:0; } & .side-link { padding:7px; } }
   @media (max-width:1240px) { & .cards > tbody > tr { border:0; border-radius:18px; background:var(--surface); } & .cards > tbody > tr > td, & .cards > tbody > tr > td:first-child { border-radius:0; padding:7px 14px; } }
   @media (max-width:900px) { & .stat-value { font-size:40px; } & .page-header h1 { font-size:28px; } }
   @media print { & .main { padding:0; } }

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, Copy, Download, MessageSquare, Phone, Eye, EyeOff, Pencil, Plus, Search, StickyNote, Trash2 } from "lucide-react";
+import { AlertTriangle, Copy, Download, MessageSquare, Phone, Power, Eye, EyeOff, Pencil, Plus, Search, StickyNote, Trash2 } from "lucide-react";
 import {
   HIRING, HIRING_COLS, downloadCsv, expiryState, fleet, fmtDate, hiringStatus, maskSsn, run, today, truckLabel
 } from "./lib.js";
@@ -57,6 +57,7 @@ export function Drivers({ can, intent = {}, go, onChanged, canLog }) {
   const [form, setForm] = useState(intent.add && manage ? {} : null);
   const [view, setView] = useState(intent.open || null);
   const [del, setDel] = useState(null);
+  const [swap, setSwap] = useState(null);
   const [local, setLocal] = useState({});
   const act = useAction();
   const reload = () => { setTick(x => x + 1); onChanged?.(); };
@@ -180,12 +181,17 @@ export function Drivers({ can, intent = {}, go, onChanged, canLog }) {
         </div>
       </section>
 
-      {viewing && (
-        <DriverDetail driver={viewing} go={go} canLog={canLog} can={can} onNotesChanged={() => setNoteTick(x => x + 1)} onClose={() => setView(null)} onHiring={(k, v) => setHiring(viewing, k, v)}
+      {swap && (
+        <Confirm title={swap.active ? "Make driver inactive" : "Make driver active"} confirmLabel={swap.active ? "Make inactive" : "Make active"} tone="primary" onClose={() => setSwap(null)}
+          message={swap.active ? <><b>{swap.name}</b> leaves the active list and reminders stop.{swap.unit_number ? <> Unit <b>{swap.unit_number}</b> becomes available.</> : null} Nothing is deleted.</> : <><b>{swap.name}</b> goes back on the active list without a truck.</>}
+          onConfirm={async () => { await run(fleet("driver").update({ active: !swap.active }).eq("id", swap.id).select("id").single()); reload(); }} />
+      )}
+      {viewing && !swap && (
+        <DriverDetail driver={viewing} onActive={() => setSwap(viewing)} go={go} canLog={canLog} can={can} onNotesChanged={() => setNoteTick(x => x + 1)} onClose={() => setView(null)} onHiring={(k, v) => setHiring(viewing, k, v)}
           onEdit={() => { setForm(viewing); setView(null); }} onDelete={() => { setDel(viewing); setView(null); }} />
       )}
       {form && (
-        <DriverForm initial={form} trucks={trucks.data || []} can={can} onClose={() => setForm(null)}
+        <DriverForm initial={form} trucks={(trucks.data || []).filter(t => t.active || t.id === form.truck_id)} can={can} onClose={() => setForm(null)}
           onSaved={() => { setForm(null); reload(); }} />
       )}
       {del && (
@@ -197,7 +203,7 @@ export function Drivers({ can, intent = {}, go, onChanged, canLog }) {
   );
 }
 
-function DriverDetail({ go, canLog, driver: d, can, onClose, onHiring, onEdit, onDelete, onNotesChanged }) {
+function DriverDetail({ onActive, go, canLog, driver: d, can, onClose, onHiring, onEdit, onDelete, onNotesChanged }) {
   const manage = can("fleet.manage");
   const alerts = [["CDL", d.cdl_expiration], ["Medical card", d.medical_card_expiration]].filter(x => expiryState(x[1]));
   return (
@@ -235,6 +241,7 @@ function DriverDetail({ go, canLog, driver: d, can, onClose, onHiring, onEdit, o
       {manage && (
         <div className="modal-actions">
           <button className="btn ghost-danger push" onClick={onDelete}><Trash2 /> Delete</button>
+          <button className="btn" onClick={onActive}><Power /> {d.active ? "Make inactive" : "Make active"}</button>
           <button className="btn primary" onClick={onEdit}><Pencil /> Edit driver</button>
         </div>
       )}
